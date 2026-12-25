@@ -1,11 +1,43 @@
-# Basalt 启动器
+# Basalt 启动器 · Basalt-Ada 定制版
 
-[![version](https://img.shields.io/badge/version-0.3.11-blue)](https://github.com/Hjialiang/basalt-launcher/releases)
+[![version](https://img.shields.io/badge/version-0.3.11--ada-blue)](https://github.com/gyduck/basalt-launcher-ada)
 [简体中文](README.md) · [English](README.en.md)
 
 给 [Basalt](https://github.com/jesdga95/basalt) 推理引擎做的 Windows 图形启动器：管理引擎版本、挑选 `.basalt` 模型、调启动参数、看硬件与引擎指标，需要时开局域网访问。**它不提供对话产品**——对话交给你的 Agent 或客户端，用界面给出的 `http://127.0.0.1:8080/v1` 接入。
 
+> **这是 Basalt-Ada（RTX 40 系 / sm_89）定制版**：基于上游 [Hjialiang/basalt-launcher](https://github.com/Hjialiang/basalt-launcher) v0.3.11，增加了监测页功耗/温度/PCIe 增强、UAC 提权 + 内置 PawnIO、WorkBuddy / DeepSeek Harness 一键配置、上下文自动同步等能力，详见下节。
+
 从 0.3.0 起，界面运行在 **WebView2 内置窗口**里：不再额外拉起一整个 Edge，不加载浏览器插件，也不会弹首次运行/导入提示。
+
+## 本 fork 的定制（Basalt-Ada）
+
+相对上游 v0.3.11，本 fork 增加了以下定制（已在 RTX 4070 Ti SUPER 16GB / 64GB 内存 / i5-12600KF 实机验证，测试套件 10/10 通过）：
+
+### 引擎与硬件
+
+- **Basalt-Ada 引擎源**：更新源一键切换 `KurrynDev13/Basalt-Ada`（RTX 40 系 / sm_89 优化），与官方上游源并存
+- **内置传感器依赖**：`launcher/vendor/` 自带 LibreHardwareMonitor 0.9.6、.NET 运行时 DLL 与 PawnIO 2.2.0 安装程序，无需手动装依赖
+- **UAC 提权重启**：一键提权获得完整硬件读取权限（MSR 寄存器等），内置 PawnIO 静默安装与状态轮询
+- **RTX 4070 Ti SUPER 推荐参数**：自动检测硬件配置（4070 Ti SUPER / 64GB / 12600KF），一键套用实测调优参数
+
+### 监测页增强
+
+- **功耗卡**：GPU/CPU 功耗独立显示（当前/上限、累计电量 kWh）与功耗曲线
+- **温度卡**：CPU / GPU / 热点 / 显存四路独立读数，支持 °C/°F 切换、数字自适应收缩防换行
+- **PCIe 链路卡**：链路代数/宽度识别与带宽换算
+- **DDR/TDP/峰值遥测**：内存类型与额定 TDP 识别、温度/功耗峰值追踪、GPU 风扇停转识别
+- **引擎版本识别修复**：带发布后缀（-ada.N）的完整版本比较、版本显示与引擎列表一致、更新判定显示（限流错误不再盖住判定）
+
+### 集成与自动化
+
+- **WorkBuddy / DeepSeek Harness 一键配置**：一键把本地模型提供商（basalt-local）写入 DSH/WorkBuddy 配置
+- **上下文自动同步**：引擎加载时自动把上下文设置同步到 DeepSeek Harness 补丁，无需手动点击
+- **单实例**：按安装目录隔离，多套安装互不阻塞
+
+### 其它
+
+- **i18n 扩充至 840 条**（简体中文 / 繁體中文 / English / 日本語）
+- **测试套件**：仓库根目录 10 个测试脚本 + verify_source_cpu / verify_exe / selftest
 
 ## 为什么用它
 
