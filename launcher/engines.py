@@ -151,7 +151,7 @@ def probe(path: str | Path, use_cache: bool = True) -> dict:
         return dict(_CACHE[stamp])
 
     info = {"path": str(p), "name": p.name, "valid": False, "version": "",
-            "size_mb": 0, "error": ""}
+            "size_mb": 0, "error": "", "has_venv": False}
     if not p.is_dir():
         info["error"] = "目录不存在"
         return info
@@ -160,6 +160,9 @@ def probe(path: str | Path, use_cache: bool = True) -> dict:
         info["error"] = "缺少 bin\\basalt.exe"
         return info
     info["size_mb"] = round(_dir_size(p) / 2 ** 20)
+    venv_py = os.path.join(str(p), ".venv", "Scripts" if os.name == "nt" else "bin",
+                           "python.exe" if os.name == "nt" else "python")
+    info["has_venv"] = os.path.isfile(venv_py)
     exe_version = _run_version(exe)
     folder_version = ""
     fm = _FULL_VERSION_RE.search(p.name)
