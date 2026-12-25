@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import os
 import socket
 import sys
 import time
@@ -33,15 +34,53 @@ def log(message: str) -> None:
 
 
 # ---------- 单实例 ----------
+def _instance_key() -> str:
+    """单实例按安装目录隔离：不同目录里的启动器互不阻塞。"""
+    import hashlib
+    raw = str(cfg.APP_DIR).lower().encode("utf-8", "replace")
+    return hashlib.sha1(raw).hexdigest()[:12]
+
+
 def acquire_single_instance() -> bool:
-    """Windows 命名互斥体：同一登录会话里只允许一个启动器进程。"""
+    """Windows 命名互斥体：同一安装目录、同一登录会话里只允许一个启动器进程。"""
     global _MUTEX
     if sys.platform != "win32":
         return True
-    kernel32 = ctypes.windll.kernel32
-    _MUTEX = kernel32.CreateMutexW(None, False, "Local\\BasaltLauncher.SingleInstance")
-    ERROR_ALREADY_EXISTS = 183
-    return kernel32.GetLastError() != ERROR_ALREADY_EXISTS
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    name = f"Local\\BasaltLauncher.SingleInstance.{_instance_key()}"
+    handle = kernel32.CreateMutexW(None, False, name)
+    already = ctypes.get_last_error() == 183      # ERROR_ALREADY_EXISTS
+    if not handle or already:
+        # 已存在的互斥体不归本进程持有：关掉这次拿到的句柄，
+        # 别让「对象还在」误导提权重启后的接管重试（本进程若已持锁则保留 _MUTEX 不动）。
+        if handle:
+            kernel32.CloseHandle(handle)
+        return False
+    _MUTEX = handle
+    return True
+
+
+def _wait_process_exit(pid: int, timeout: float = 18.0) -> bool:
+    """等旧实例进程真正退出（提权重启时靠它释放单实例互斥体与界面端口）。"""
+    if not pid or pid == os.getpid() or sys.platform != "win32":
+        return True
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    SYNCHRONIZE = 0x00100000
+    handle = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
+    if not handle:
+        return True      # 进程已经不在了
+    try:
+        return kernel32.WaitForSingleObject(handle, int(max(0.0, timeout) * 1000)) == 0
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 # ---------- 端口 ----------
@@ -60,14 +99,20 @@ def http_ok(port: int) -> bool:
 
 
 def running_port(settings: dict) -> int:
-    """已有实例的端口：优先读上次写下的端口文件，其次用设置里的。"""
+    """已有实例的端口：只返回真正能连上的那个；找不到可达实例返回 0。"""
+    preferred = int(settings.get("ui_port") or 8799)
+    candidates: list[int] = []
     try:
-        saved = int(PORT_FILE.read_text(encoding="utf-8").strip())
-        if http_ok(saved):
-            return saved
+        candidates.append(int(PORT_FILE.read_text(encoding="utf-8").strip()))
     except (OSError, ValueError):
         pass
-    return int(settings.get("ui_port") or 8799)
+    for port in range(preferred, preferred + 12):
+        if port not in candidates:
+            candidates.append(port)
+    for port in candidates:
+        if 0 < port < 65536 and http_ok(port):
+            return port
+    return 0
 
 
 def show_existing_window(port: int, settings: dict) -> None:
@@ -106,6 +151,10 @@ def main(argv=None) -> int:
                         help="开机自启模式：窗口隐藏到系统托盘，不因缺少界面心跳而退出")
     parser.add_argument("--keep-alive", action="store_true", help="没有窗口心跳也不退出")
     parser.add_argument("--open-only", action="store_true", help="只打开已有实例的窗口")
+    parser.add_argument("--elevated-restart", action="store_true",
+                        help="提权重启触发：等旧实例退出后接管服务（不打开第二个界面）")
+    parser.add_argument("--takeover", type=int, default=0,
+                        help="提权重启时要等待退出的旧实例 PID")
     args = parser.parse_args(argv)
 
     if args.autostart:
@@ -115,19 +164,44 @@ def main(argv=None) -> int:
     cfg.ensure_dirs()
     settings = cfg.load()
 
+    # 提权重启：旧（普通权限）实例收到 UAC 同意后会主动退出释放互斥体与端口，
+    # 这里先等它真正退出；否则会误判「已有实例在跑」而把窗口开回旧实例然后自己退出。
+    if args.takeover:
+        waited = _wait_process_exit(args.takeover, 18.0)
+        log(f"提权重启：等待旧实例 {args.takeover} 退出" + ("（已结束）" if waited else "（等待超时）"))
     first = acquire_single_instance()
+    if args.elevated_restart:
+        if not first:
+            deadline = time.time() + 8.0
+            while not first and time.time() < deadline:
+                time.sleep(0.25)
+                first = acquire_single_instance()
+        log("提权重启：已接管单实例" if first else "提权重启：旧实例仍在运行，按已有实例处理")
     if args.open_only:
-        port = args.port or running_port(settings)
+        port = args.port or running_port(settings) or int(settings.get("ui_port") or 8799)
         if not args.no_window:
             show_existing_window(port, settings)
         return 0
 
     if not first:
-        port = args.port or running_port(settings)
-        log(f"已有实例在运行（端口 {port}），打开窗口")
-        if not args.no_window:
-            show_existing_window(port, settings)
-        return 0
+        # 互斥体存在不等于界面能用：必须探测到 HTTP 服务才复用，否则继续自己起服务。
+        # （否则残留锁 / 启动中的旧实例会让新窗口打开一个连不上的地址）
+        port = 0
+        deadline = time.time() + 5.0
+        while True:
+            cand = args.port or running_port(settings)
+            if cand and (not args.port or http_ok(cand)):
+                port = cand
+                break
+            if time.time() >= deadline:
+                break
+            time.sleep(0.3)
+        if port:
+            log(f"已有实例在运行（端口 {port}），打开窗口")
+            if not args.no_window:
+                show_existing_window(port, settings)
+            return 0
+        log("单实例标记存在但界面服务不可达（残留锁或旧实例启动中），继续启动本实例")
 
     preferred = args.port or int(settings.get("ui_port") or 8799)
     port = pick_ui_port(preferred)

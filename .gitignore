@@ -2,6 +2,7 @@
 data/
 runtime/
 logs/
+engines/
 *.log
 
 # ---- Python ----
@@ -36,6 +37,8 @@ tools/i18n-source.json
 dist/
 build/
 *.spec
+# 扩展版自带定制的 spec 与版本资源，打包必需，纳入版本管理
+!BasaltLauncher.spec
 
-# 构建时生成的版本资源
-.version_info.txt
+# 构建时生成的版本资源（扩展版 spec 直接引用它，随源码一起保存）
+!.version_info.txt

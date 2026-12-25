@@ -89,8 +89,12 @@ def avx512() -> bool | None:
     return None
 
 
-def cuda_info() -> dict:
-    """CUDA 环境：驱动自带的 CUDA 版本、工具包版本、运行时 DLL。"""
+def cuda_info(engine_bin=None) -> dict:
+    """CUDA 环境：驱动自带的 CUDA 版本、工具包版本、运行时 DLL。
+
+    engine_bin：引擎的 bin 目录。引擎目录自带的 cuBLAS 优先于系统路径
+    （basalt.exe 旁边的 DLL 会被 Windows 优先加载，系统没装 CUDA 工具包时也能检出）。
+    """
     result = {"driver_cuda": "", "driver": "", "toolkit": "", "runtime_dll": False,
               "cublas": False, "cublas_dir": ""}
     code, out = _run(["nvidia-smi"], timeout=10)
@@ -112,6 +116,10 @@ def cuda_info() -> dict:
     try:
         from . import fixers
         found = fixers.find_cublas_dir()
+        if not found and engine_bin:
+            d = Path(engine_bin)
+            if all((d / n).is_file() for n in fixers.CUDA_DLLS):
+                found = d
         result["cublas"] = bool(found)
         result["cublas_dir"] = str(found) if found else ""
     except Exception:      # noqa: BLE001
@@ -338,18 +346,19 @@ def detect(settings: dict, model_path: str = "") -> dict:
     if gpus:
         g = gpus[0]
         cc = g["compute"]
-        ok = cc.startswith("12.")
+        # Blackwell（sm_120/121）原生；Ada fork 额外支持 Ada（sm_89）。
+        ok = cc.startswith(("12.", "8.9"))
         items.append(_item(
             "gpu", "显卡", "ok" if ok else "warn",
             f"{g['name']} · 显存 {g['vram_total_mib']} MiB · 算力 {cc} · 驱动 {g['driver']} · {g['temp_c']}°C",
-            "" if ok else "Basalt 需要 Blackwell（算力 12.0/12.1），其它架构无法运行",
+            "" if ok else "Basalt 需要 Blackwell（算力 12.0/12.1）；Ada fork 支持 Ada（算力 8.9）；其它架构无法运行",
         ))
     else:
         items.append(_item("gpu", "显卡", "fail", "nvidia-smi 不可用或没有 NVIDIA 显卡",
                            "Basalt 需要 NVIDIA Blackwell 显卡与较新的驱动"))
 
     # 3b CUDA 环境
-    cuda = cuda_info()
+    cuda = cuda_info(engine_bin=exe.parent)
     if cuda["driver_cuda"]:
         major = int(cuda["driver_cuda"].split(".")[0] or 0)
         detail = f"驱动附带 CUDA {cuda['driver_cuda']}（驱动 {cuda['driver'] or '?'}）"

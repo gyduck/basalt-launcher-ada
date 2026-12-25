@@ -133,6 +133,15 @@
             <div class="hero-meta" id="ov-model-meta">到「模型管理」导入 .basalt</div>
             <div class="hero-path" id="ov-model-path"></div>
           </div>
+          <div class="hero-col hero-res">
+            <div class="card-head"><span>指令集</span><span class="hint" id="ov-isa-text">—</span></div>
+            <div class="cpu-flags ov-cpu-flags" id="ov-cpu-flags"></div>
+            <div class="card-head mt"><span>显存</span><span class="hint" id="ov-vram-text">—</span></div>
+            <div class="bar"><i id="ov-vram-bar"></i></div>
+            <div class="card-head mt"><span>内存</span><span class="hint" id="ov-ram-text">—</span></div>
+            <div class="bar"><i class="ram" id="ov-ram-bar"></i></div>
+            <!-- 逐卡 GPU 行已移除：与上方「显存」卡片重复；详情见「监测」页 -->
+          </div>
         </div>
 
         <div class="grid3">
@@ -153,25 +162,9 @@
           </div>
         </div>
 
-        <div class="grid2">
-          <div class="card">
-            <div class="card-head"><span>显存</span><span class="hint" id="ov-vram-text">—</span></div>
-            <div class="bar"><i id="ov-vram-bar"></i></div>
-            <div class="card-head mt"><span>内存</span><span class="hint" id="ov-ram-text">—</span></div>
-            <div class="bar"><i class="ram" id="ov-ram-bar"></i></div>
-            <div class="gpu-list" id="ov-gpus"></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><span>热门 .basalt 模型 · <span id="hot-source">HuggingFace</span></span>
-              <div class="head-actions">
-                <span class="hint" id="hot-state">—</span>
-                <button class="mini" id="hot-source-btn">切换来源</button>
-                <button class="mini" id="hot-refresh">刷新</button>
-              </div>
-            </div>
-            <div id="hot-list" class="hot-list"><div class="empty-sub">正在拉取…</div></div>
-            <div id="hot-note" class="hot-note" hidden></div>
-          </div>
+        <div class="card">
+          <div class="card-head"><span>本机</span></div>
+          <div class="machine" id="dt-machine">—</div>
         </div>
 
         <div class="card">
@@ -227,6 +220,16 @@
           </div>
           <div class="field-row" style="margin-top:14px">
             <label class="field">
+              <span>更新源仓库</span>
+              <select id="eng-repo" class="select"></select>
+            </label>
+            <label class="field">
+              <span>自定义更新源（owner/repo）</span>
+              <input class="input" id="eng-repo-custom" placeholder="留空用预设，例如 KurrynDev13/Basalt-Ada">
+            </label>
+          </div>
+          <div class="field-row" style="margin-top:10px">
+            <label class="field">
               <span>下载镜像</span>
               <select id="eng-mirror" class="select"></select>
             </label>
@@ -259,6 +262,19 @@
       <section class="page" id="page-models" hidden>
         <div class="card">
           <div class="card-head">
+            <span>热门 .basalt 模型 · <span id="hot-source">HuggingFace</span></span>
+            <div class="head-actions">
+              <span class="hint" id="hot-state">—</span>
+              <button class="mini" id="hot-source-btn">切换来源</button>
+              <button class="mini" id="hot-refresh">刷新</button>
+            </div>
+          </div>
+          <div id="hot-list" class="hot-list"><div class="empty-sub">正在拉取…</div></div>
+          <div id="hot-note" class="hot-note" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
             <span>已导入的模型</span>
             <div class="head-actions">
               <button class="btn small" id="md-import">导入 .basalt 文件…</button>
@@ -285,6 +301,37 @@
             <button class="btn small" id="md-path-add">登记</button>
           </div>
           <p class="note">适合模型放在移动硬盘或别的目录时用；只登记路径，不改动文件。</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span>一键配置</span></div>
+
+          <h3 class="sub-head"><span>WorkBuddy</span></h3>
+          <p class="note">把当前选中的本地模型注册为 WorkBuddy 自定义模型（写入 <code>%USERPROFILE%\.workbuddy\models.json</code>，本机地址免 API Key）。写入前自动备份。</p>
+          <div class="row">
+            <button class="btn small" id="md-wb-config">配置到 WorkBuddy</button>
+            <button class="btn small ghost" id="md-wb-copy">复制配置 JSON</button>
+          </div>
+          <p class="note" id="md-wb-state">尚未配置；修改 models.json 后需完全退出并重启 WorkBuddy 才会生效。</p>
+
+          <h3 class="sub-head"><span>DeepSeek Harness</span><span class="hint" id="md-dsh-detect">检测中…</span></h3>
+          <p class="note">把当前选中的模型注册为 DeepSeek Harness 自定义提供商 <code>basalt-local</code>（写入 <code>~/.dsh/profiles/&lt;profile&gt;/cordis.patch.yml</code>，OpenAI Chat Completions 协议，本机地址免密钥引用）。会合并已有条目并先备份，适配器在下一次请求生效、无需重启。</p>
+          <div class="row">
+            <button class="btn small" id="md-dsh-config">配置到 DeepSeek Harness</button>
+            <button class="btn small ghost" id="md-dsh-copy">复制配置 YAML</button>
+          </div>
+          <p class="note" id="md-dsh-state">正在检测 DeepSeek Harness…</p>
+        </div>
+
+        <div class="card" id="preset-4070-card" hidden>
+          <div class="card-head">
+            <span>4070 Ti Super 推荐参数</span>
+            <span class="hint" id="preset-4070-match"></span>
+          </div>
+          <p class="note">检测到本机为 RTX 4070 Ti SUPER 16 GB / 64 GB 内存 / i5-12600KF（无 AVX-512），可一键套用面向该硬件的 Basalt-Ada 稳定性优先参数。写入前自动备份；若引擎正在运行，重启引擎后生效。</p>
+          <div class="row">
+            <button class="btn small ghost" id="md-preset-apply">套用 4070 Ti Super 推荐参数</button>
+          </div>
         </div>
       </section>
 
@@ -516,17 +563,40 @@
 
       <!-- ================= 监测 ================= -->
       <section class="page" id="page-monitor" hidden>
-        <div class="grid3">
-          <div class="card meter">
+        <div class="grid4">
+          <div class="card meter cpu-card">
             <div class="card-head"><span>CPU</span><span class="hint" id="hw-cpu-meta">—</span></div>
             <div class="meter-value"><b id="hw-cpu">—</b><i>%</i></div>
             <div class="bar"><i id="hw-cpu-bar"></i></div>
             <div class="meter-foot" id="hw-cpu-foot">—</div>
             <canvas class="spark chart" id="cpu-chart" height="56"></canvas>
           </div>
+          <div class="card meter temp-card" id="hw-temp-card">
+            <div class="card-head"><span id="hw-temp-title">温度</span><button class="mini" id="hw-temp-unit" type="button" title="点击切换摄氏/华氏温度">°C</button></div>
+            <div class="temp-grid">
+              <div class="power-box">
+                <span class="power-label">CPU 温度</span>
+                <div class="meter-value"><b id="hw-temp-cpu">—</b><i>°C</i></div>
+              </div>
+              <div class="power-box">
+                <span class="power-label">GPU 温度</span>
+                <div class="meter-value"><b id="hw-temp-gpu">—</b><i>°C</i></div>
+              </div>
+              <div class="power-box">
+                <span class="power-label">热点温度</span>
+                <div class="meter-value"><b id="hw-temp-hotspot">—</b><i>°C</i></div>
+              </div>
+              <div class="power-box">
+                <span class="power-label">显存温度</span>
+                <div class="meter-value"><b id="hw-temp-mem">—</b><i>°C</i></div>
+              </div>
+            </div>
+            <div class="meter-foot" id="hw-temp-foot">—</div>
+            <div class="hw-fix" id="hw-temp-fix" hidden></div>
+          </div>
           <div class="card meter">
-            <div class="card-head"><span>内存 · DDR</span><span class="hint" id="hw-mem-meta">—</span></div>
-            <div class="meter-value"><b id="hw-mem">—</b><i>%</i></div>
+            <div class="card-head"><span id="hw-mem-title">内存 · DDR</span><span class="hint" id="hw-mem-meta">—</span></div>
+            <div class="meter-value"><b id="hw-mem">—</b><i id="hw-mem-unit">%</i></div>
             <div class="bar"><i class="ram" id="hw-mem-bar"></i></div>
             <div class="meter-foot" id="hw-mem-foot">—</div>
             <canvas class="spark chart" id="mem-chart" height="56"></canvas>
@@ -540,14 +610,7 @@
           </div>
         </div>
 
-        <div class="grid3">
-          <div class="card meter">
-            <div class="card-head"><span>网络</span><span class="hint" id="hw-net-meta">—</span></div>
-            <div class="meter-value"><b id="hw-net">—</b><i>MB/s</i></div>
-            <div class="bar"><i class="net" id="hw-net-bar"></i></div>
-            <div class="meter-foot" id="hw-net-foot">—</div>
-            <canvas class="spark chart" id="net-chart" height="56"></canvas>
-          </div>
+        <div class="grid4">
           <div class="card meter">
             <div class="card-head"><span>GPU 负载</span><span class="hint" id="hw-gpu-meta">—</span></div>
             <div class="hw-gpu-list" id="hw-gpu-load-list"></div>
@@ -558,6 +621,44 @@
             <div class="hw-gpu-list" id="hw-gpu-vram-list"></div>
             <canvas class="spark chart" id="gpu-vram-chart" height="56"></canvas>
           </div>
+          <div class="card meter pcie-card" id="hw-pcie-card">
+            <div class="card-head"><span>PCIe 链路</span><span class="hint" id="hw-pcie-meta">—</span></div>
+            <div class="hw-gpu-list" id="hw-pcie-list"></div>
+            <div class="meter-foot" id="hw-pcie-foot">—</div>
+            <canvas class="spark chart" id="pcie-chart" height="56"></canvas>
+          </div>
+          <div class="card meter">
+            <div class="card-head"><span>网络</span><span class="hint" id="hw-net-meta">—</span></div>
+            <div class="meter-value"><b id="hw-net">—</b><i>MB/s</i></div>
+            <div class="bar"><i class="net" id="hw-net-bar"></i></div>
+            <div class="meter-foot" id="hw-net-foot">—</div>
+            <canvas class="spark chart" id="net-chart" height="56"></canvas>
+          </div>
+        </div>
+
+        <div class="card meter power-card" id="hw-power-card">
+          <div class="card-head">
+            <span>功耗 · 实时电量</span>
+            <span class="hint" id="hw-power-meta">—</span>
+          </div>
+          <div class="power-grid">
+            <div class="power-box">
+              <span class="power-label">显卡功耗</span>
+              <div class="meter-value"><b id="hw-power">—</b><i>W</i></div>
+            </div>
+            <div class="power-box">
+              <span class="power-label">CPU 功耗</span>
+              <div class="meter-value"><b id="hw-power-cpu">—</b><i>W</i></div>
+            </div>
+            <div class="power-box kwh">
+              <span class="power-label">累计消耗电量</span>
+              <div class="meter-value"><b id="hw-power-kwh">0.000</b><i>kWh</i></div>
+            </div>
+          </div>
+          <div class="bar"><i class="watt" id="hw-power-bar"></i></div>
+          <div class="meter-foot" id="hw-power-foot">—</div>
+          <div class="hw-fix" id="hw-power-fix" hidden></div>
+          <canvas class="spark chart" id="power-chart" height="56"></canvas>
         </div>
 
         <div class="card">
@@ -566,6 +667,10 @@
             <div class="head-actions">
               <span class="hint" id="ens-state">未运行</span>
             </div>
+          </div>
+          <div class="ens-load" id="ens-load" hidden>
+            <div class="bar"><i id="ens-load-bar"></i></div>
+            <span class="hint" id="ens-load-meta">—</span>
           </div>
           <div class="stats6">
             <div class="cs"><span>解码</span><b id="ens-decode">—</b></div>
@@ -579,6 +684,54 @@
           <canvas class="spark wide" id="ens-spark" height="72"></canvas>
         </div>
 
+        <div class="grid2">
+          <div class="card meter" id="ens-kv-card">
+            <div class="card-head">
+              <span>KV 缓存与抢占</span>
+              <span class="hint" id="kv-meta">—</span>
+            </div>
+            <div class="meter-value kv-value"><b id="kv-fill">—</b><i>KV 占用率</i></div>
+            <div class="bar"><i id="kv-bar"></i></div>
+            <div class="stats4">
+              <div class="cs"><span>已用 tokens</span><b id="kv-used">—</b></div>
+              <div class="cs"><span>容量 tokens</span><b id="kv-cap">—</b></div>
+              <div class="cs"><span>拒绝 admit / grow</span><b id="kv-refused">—</b></div>
+              <div class="cs"><span>当前 / 累计抢占</span><b id="kv-preempt">—</b></div>
+            </div>
+            <div class="meter-foot" id="kv-foot">—</div>
+          </div>
+
+          <div class="card meter" id="ens-latency-card">
+            <div class="card-head">
+              <span>延迟与完成质量</span>
+              <span class="hint" id="lat-meta">—</span>
+            </div>
+            <div class="stats4">
+              <div class="cs"><span>最近 TTFT</span><b id="lat-ttft">—</b></div>
+              <div class="cs"><span>TTFT P95</span><b id="lat-ttft-p95">—</b></div>
+              <div class="cs"><span>排队等待 P95</span><b id="lat-queue-p95">—</b></div>
+              <div class="cs"><span>错误率</span><b id="lat-err">—</b></div>
+            </div>
+            <div class="finish-chips" id="lat-finish"><span class="hint">—</span></div>
+            <div class="meter-foot" id="lat-foot">—</div>
+          </div>
+        </div>
+
+        <div class="card meter" id="ens-expert-card">
+          <div class="card-head">
+            <span>专家分层与 PCIe</span>
+            <span class="hint" id="exp-tier-meta">—</span>
+          </div>
+          <div class="tier-bar" id="exp-tier-bar"></div>
+          <div class="tier-legend" id="exp-tier-legend">—</div>
+          <div class="stats4">
+            <div class="cs"><span>内存专家</span><b id="exp-ram">—</b></div>
+            <div class="cs"><span>SSD 溢出专家</span><b id="exp-ssd">—</b></div>
+            <div class="cs"><span>最近请求专家命中</span><b id="exp-last">—</b></div>
+            <div class="cs"><span>PCIe 实测流量</span><b id="exp-pcie">—</b></div>
+          </div>
+          <div class="meter-foot" id="exp-tier-foot">—</div>
+        </div>
 
         <div class="card">
           <div class="card-head">
@@ -590,10 +743,6 @@
           <div class="exp-legend" id="exp-legend">—</div>
           <canvas class="exp-map" id="exp-map" height="220"></canvas>
           <div class="meter-foot" id="exp-foot">引擎没在运行：到「运行」里启动后这里会显示每个专家住在哪一层。</div>
-        </div>
-        <div class="card">
-          <div class="card-head"><span>本机</span></div>
-          <div class="machine" id="dt-machine">—</div>
         </div>
       </section>
 
@@ -757,7 +906,7 @@
                 <input id="st-ms-token" placeholder="魔搭 → 个人中心 → 访问令牌">
               </label>
             </div>
-            <span class="field-note">概览页的「热门 .basalt 模型」按这里的选择拉取；令牌只存在本机。所选来源不可用时会临时改用另一个，并在卡片上标注原因。</span>
+            <span class="field-note">「模型管理」页的「热门 .basalt 模型」按这里的选择拉取；令牌只存在本机。所选来源不可用时会临时改用另一个，并在卡片上标注原因。</span>
           </div>
           <div class="form-actions">
             <button class="btn ghost" id="st-src-test">立即拉一次</button>

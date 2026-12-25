@@ -253,7 +253,7 @@
     $$(".page").forEach((el) => { el.hidden = el.id !== "page-" + page; });
     $("#page-title").textContent = PAGE_TITLES[page];
     if (page === "engines") loadEngines();
-    if (page === "models") loadModels();
+    if (page === "models") { loadModels(); if (!store.hot) loadHot(false); loadHarnessStatus(); loadPresetEligibility(); }
     if (page === "monitor") startMonitorLoop(); else stopMonitorLoop();
     if (page === "settings") { fillSettings(); loadDetect(); }
     if (page === "run") fillRun();
@@ -332,6 +332,22 @@
   }
 
   /* ---------------- 概览 ---------------- */
+  /** 指令集标签：支持=绿色，不支持=灰色；AVX2 为 Basalt-Ada 必需。数据不变时不重写 DOM。 */
+  function renderIsaTags(box, features) {
+    if (!box) return;
+    const list = features || [];
+    const sig = list.map((f) => `${f.name}:${f.ok ? 1 : 0}:${f.required ? 1 : 0}`).join("|");
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.innerHTML = list.map((f) => {
+      const cls = `isa-tag ${f.ok ? "on" : "off"}${f.required ? " req" : ""}`;
+      const tip = f.required
+        ? `${f.name}：Basalt-Ada 运行必需指令集（${f.ok ? "支持" : "不支持"}）`
+        : `${f.name}：${f.ok ? "支持" : "不支持"}`;
+      return `<span class="${cls}" title="${escapeHtml(tip)}">${escapeHtml(f.name)}</span>`;
+    }).join("");
+  }
+
   function renderOverview() {
     const e = store.engine || {};
     const live = e.live || {};
@@ -405,6 +421,21 @@
     $("#ov-acc-unit").style.visibility = acc === null ? "hidden" : "visible";
     $("#ov-acc-foot").textContent = last.drafts ? `草稿 ${last.drafts_ok}/${last.drafts}` : "—";
 
+    const isaFeats = ((store.hw || {}).cpu || {}).features || [];
+    renderIsaTags($("#ov-cpu-flags"), isaFeats);
+    const isaText = $("#ov-isa-text");
+    if (isaText) {
+      if (!isaFeats.length) {
+        isaText.textContent = "—";
+      } else {
+        const okN = isaFeats.filter((f) => f.ok).length;
+        const req = isaFeats.find((f) => f.required);
+        isaText.textContent = req && !req.ok
+          ? t("缺少 {name}（Basalt-Ada 必需）", { name: req.name })
+          : t("{ok}/{n} 支持 · {name} 必需", { ok: okN, n: isaFeats.length, name: req ? req.name : "AVX2" });
+      }
+    }
+
     const vTotal = gpus.reduce((sum, g) => sum + (Number(g.vram_total_mib) || 0), 0);
     const vUsed = gpus.reduce((sum, g) => sum + (Number(g.vram_used_mib) || 0), 0);
     $("#ov-vram-text").textContent = vTotal
@@ -416,34 +447,11 @@
     const ramUsed = (live.ram && live.ram.used_gib) || (m.ram_total ? (m.ram_total - m.ram_available) / 1024 ** 3 : 0);
     $("#ov-ram-text").textContent = ramTotal ? `${fmtNum(ramUsed, 1)} / ${fmtNum(ramTotal, 1)} GiB` : "—";
     $("#ov-ram-bar").style.width = ramTotal ? Math.min(100, (ramUsed / ramTotal) * 100) + "%" : "0%";
-    const gpuBox = $("#ov-gpus");
-    if (gpuBox) {
-      if (!gpus.length) {
-        gpuBox.innerHTML = '<div class="gpu-line">没有检测到 NVIDIA 显卡</div>';
-      } else {
-        gpuBox.innerHTML = gpus.map((g, i) => {
-          const total = Number(g.vram_total_mib) || 0;
-          const used = Number(g.vram_used_mib) || 0;
-          const pct = total ? Math.min(100, (used / total) * 100) : 0;
-          const multi = gpus.length > 1;
-          const role = multi ? (i === 0 ? "主卡" : (i === 1 ? "副卡" : t("卡 {n}", { n: i + 1 }))) : "";
-          const cls = multi ? (i === 0 ? "ov-gpu-item main" : "ov-gpu-item second") : "ov-gpu-item";
-          const power = (g.power_w !== undefined && g.power_w !== null)
-            ? ` · ${fmtNum(g.power_w, 0)} W`
-            : (i === 0 && live.gpu && live.gpu.power_w ? ` · ${fmtNum(live.gpu.power_w, 0)} W` : "");
-          return `<div class="${cls}">`
-            + `<div class="ov-gpu-top"><span class="ov-gpu-title">`
-            + (role ? `<span class="ov-gpu-role">${escapeHtml(role)}</span>` : "")
-            + `GPU ${escapeHtml(String(g.index ?? i))} · ${escapeHtml(g.name || "NVIDIA GPU")}</span>`
-            + `<span class="ov-gpu-mem">${Math.round(used).toLocaleString()} / ${Math.round(total).toLocaleString()} MiB</span></div>`
-            + `<div class="bar ov-gpu-bar"><i style="width:${pct}%"></i></div>`
-            + `<div class="ov-gpu-stats">${fmtNum(g.temp_c, 0)}°C · 占用 ${fmtNum(g.util, 0)}%${power}</div></div>`;
-        }).join("");
-      }
-    }
-
+    // 概览页的逐卡 GPU 行与「显存」卡片信息重复（单卡时数字完全一样），已移除；
+    // 显卡温度/功耗/占用率在「监测」页完整展示。
     drawSpark(e.samples || []);
     renderLogPreview();
+    renderMachine();
   }
 
   /* ---------------- 热门 .basalt 模型（魔搭） ---------------- */
@@ -670,6 +678,53 @@
     const res = await api("/api/models/import", { path: picked.path });
     toast(res.message || res.error, !res.ok);
     if (res.ok) { await loadModels(); await poll(); }
+  }
+
+  async function loadHarnessStatus() {
+    const detect = $("#md-dsh-detect");
+    const state = $("#md-dsh-state");
+    const btn = $("#md-dsh-config");
+    if (!detect || !state) return;
+    let res;
+    try {
+      res = await api("/api/harness/status");
+    } catch (e) {
+      res = { ok: false };
+    }
+    if (!res || !res.ok) {
+      detect.textContent = "检测失败";
+      state.textContent = "读取 DeepSeek Harness 状态失败；仍可点「复制配置 YAML」手动粘贴。";
+      if (btn) btn.disabled = false;
+      return;
+    }
+    store.harness = res;
+    if (!res.installed) {
+      detect.textContent = "未检测到";
+      if (btn) btn.disabled = true;
+      state.textContent = `未检测到 DeepSeek Harness（${res.home} 与默认安装目录都不存在）；装好后重新进入本页，或点「复制配置 YAML」手动粘贴到 cordis.patch.yml。`;
+      return;
+    }
+    if (btn) btn.disabled = false;
+    detect.textContent = `已检测到 · profile ${res.profile}`;
+    state.textContent = res.configured
+      ? `已配置提供商 ${res.provider_id} · ${res.config_path}`
+      : `尚未配置 · 将写入 ${res.config_path}`;
+  }
+
+  /* 4070 Ti Super 推荐参数：仅在本机硬件匹配时显示独立设置卡 */
+  async function loadPresetEligibility() {
+    const card = $("#preset-4070-card");
+    if (!card) return;
+    let res;
+    try {
+      res = await api("/api/preset/eligible");
+    } catch (e) {
+      res = { ok: false };
+    }
+    const ok = !!(res && res.ok && res.eligible);
+    card.hidden = !ok;
+    const hint = $("#preset-4070-match");
+    if (hint) hint.textContent = ok ? (res.reason || "已匹配目标硬件") : "";
   }
 
   /* ---------------- 运行 ---------------- */
@@ -1250,7 +1305,72 @@
   let monitorTimer = null;
   const ensHistory = [];
   /* 六个硬件指标的折线图历史（后台每 3 秒采一次，切到监测页就有曲线） */
-  const hwHistory = { cpu: [], mem: [], diskio: [], net: [], gpu: [], vram: [], gpuById: {} };
+  const hwHistory = { cpu: [], mem: [], cpufreq: [], diskio: [], net: [], power: [], gpu: [], vram: [], pcie: [], gpuById: {} };
+
+  // 温度单位:false=摄氏,true=华氏(localStorage 记忆)
+  let tempUnitF = false;
+  try { tempUnitF = localStorage.getItem("basalt.tempUnitF") === "1"; } catch (e) { /* 隐私模式等忽略 */ }
+
+  // GPU 三项温度的前端会话峰值(兜底跟踪;后端遥测峰值字段在启动器重启后优先)
+  const hwTempPeaks = { core: 0, hotspot: 0, mem: 0 };
+  // 温度数字自适应:窗口变窄放不下时逐级缩小字号(配合 CSS white-space:nowrap,避免换行)
+  function fitTempValues() {
+    document.querySelectorAll("#hw-temp-card .temp-grid .power-box").forEach((box) => {
+      const mv = box.querySelector(".meter-value");
+      const b = mv && mv.querySelector("b");
+      if (!mv || !b) return;
+      const boxCS = getComputedStyle(box);
+      const avail = box.clientWidth - parseFloat(boxCS.paddingLeft) - parseFloat(boxCS.paddingRight);
+      if (!(avail > 0)) return; // 卡片不可见
+      b.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(b).fontSize) || 24;
+      b.style.fontSize = size + "px";
+      let guard = 0;
+      while (guard < 24 && mv.scrollWidth > avail && size > 13) {
+        size -= 1;
+        b.style.fontSize = size + "px";
+        guard += 1;
+      }
+    });
+  }
+  window.addEventListener("resize", fitTempValues);
+
+  // 常见桌面 CPU 额定功率(TDP,PBP,瓦)——与 telemetry._CPU_TDP_W 保持一致;
+  // 查不到返回 0,此时 CPU 功耗盒回退显示会话观测峰值。
+  const CPU_TDP_W = {
+    "i5-10400": 65, "i5-10400F": 65,
+    "i7-10700": 65, "i7-10700F": 65, "i7-10700K": 125, "i7-10700KF": 125,
+    "i9-10900": 65, "i9-10900K": 125, "i9-10900KF": 125,
+    "i5-11400": 65, "i5-11400F": 65,
+    "i7-11700": 65, "i7-11700F": 65, "i7-11700K": 125, "i7-11700KF": 125,
+    "i9-11900": 65, "i9-11900K": 125, "i9-11900KF": 125,
+    "i5-12400": 65, "i5-12400F": 65,
+    "i5-12600K": 125, "i5-12600KF": 125,
+    "i7-12700": 65, "i7-12700F": 65, "i7-12700K": 125, "i7-12700KF": 125,
+    "i9-12900K": 125, "i9-12900KF": 125,
+    "i5-13400": 65, "i5-13400F": 65,
+    "i5-13600K": 125, "i5-13600KF": 125,
+    "i7-13700": 65, "i7-13700F": 65, "i7-13700K": 125, "i7-13700KF": 125,
+    "i9-13900K": 125, "i9-13900KF": 125,
+    "i5-14400": 65, "i5-14400F": 65,
+    "i5-14600K": 125, "i5-14600KF": 125,
+    "i7-14700": 65, "i7-14700F": 65, "i7-14700K": 125, "i7-14700KF": 125,
+    "i9-14900K": 125, "i9-14900KF": 125,
+    "Ryzen 5 5500": 65, "Ryzen 5 5600": 65, "Ryzen 5 5600X": 65,
+    "Ryzen 7 5700X": 65, "Ryzen 7 5800X": 105, "Ryzen 7 5800X3D": 105,
+    "Ryzen 9 5900X": 65, "Ryzen 9 5950X": 105,
+    "Ryzen 5 7600X": 105, "Ryzen 7 7700X": 105, "Ryzen 7 7800X3D": 120,
+    "Ryzen 9 7900X": 170, "Ryzen 9 7950X": 170,
+    "Ryzen 5 9600X": 65, "Ryzen 7 9800X3D": 120, "Ryzen 9 9950X": 170,
+  };
+  function cpuTdpW(name) {
+    const s = String(name || "");
+    let m = s.match(/i[3579]-\d{4,5}(?:KF|KS|K|F|S|T|TF)?/);
+    if (m && CPU_TDP_W[m[0]]) return CPU_TDP_W[m[0]];
+    m = s.match(/Ryzen\s+\d\s+\d{4}\w*/);
+    if (m && CPU_TDP_W[m[0]]) return CPU_TDP_W[m[0]];
+    return 0;
+  }
   let hwSampleAt = 0;
   const HW_SAMPLES = 120;
 
@@ -1268,7 +1388,7 @@
 
   function gpuHistory(id) {
     const key = String(id);
-    if (!hwHistory.gpuById[key]) hwHistory.gpuById[key] = { load: [], vram: [] };
+    if (!hwHistory.gpuById[key]) hwHistory.gpuById[key] = { load: [], vram: [], clock: [] };
     return hwHistory.gpuById[key];
   }
 
@@ -1278,11 +1398,13 @@
     if (now - hwSampleAt < 900) return;
     hwSampleAt = now;
     pushSample("cpu", Number((hw.cpu || {}).usage) || 0);
+    pushSample("cpufreq", Number((hw.cpu || {}).freq_mhz) || 0);
     pushSample("mem", Number((hw.memory || {}).percent) || 0);
     const disk = hw.disk || {};
     pushSample("diskio", (Number(disk.read_mbps) || 0) + (Number(disk.write_mbps) || 0));
     const net = hw.net || {};
     pushSample("net", (Number(net.down_mbps) || 0) + (Number(net.up_mbps) || 0));
+    pushSample("power", Number((hw.power || {}).total_w) || 0);
     const gpus = (hw.gpus || []).slice()
       .sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
     const seen = new Set();
@@ -1292,19 +1414,86 @@
       const h = gpuHistory(key);
       h.load.push(Math.max(0, Math.min(100, Number(g.util) || 0)));
       h.vram.push((Number(g.vram_used_mib) || 0) / 1024);
+      h.clock.push(Number(g.clock_mhz) || 0);
       while (h.load.length > HW_SAMPLES) h.load.shift();
       while (h.vram.length > HW_SAMPLES) h.vram.shift();
+      while (h.clock.length > HW_SAMPLES) h.clock.shift();
     });
     Object.keys(hwHistory.gpuById).forEach((k) => {
       if (!seen.has(k)) delete hwHistory.gpuById[k];
     });
+    // PCIe 链路速率（理论单向带宽 GB/s）：折线图展示空闲省电降速/负载恢复的链路速率变化
+    const g0 = gpus[0];
+    if (g0 && Number(g0.pcie_gen) > 0 && Number(g0.pcie_width) > 0) {
+      pushSample("pcie", pcieBW(Number(g0.pcie_gen), Number(g0.pcie_width)));
+    }
+  }
+
+  /* CPU 传感器提示：区分「没提权 / 没装 PawnIO / 真没传感器」三种情况 */
+  function cpuTempHint(cs) {
+    if (!cs || cs.pending) return "正在检测 CPU 温度传感器…";
+    if (!cs.elevated) return "需以管理员身份运行启动器（点卡片里的「以管理员身份重启」）";
+    if (cs.driver === false) return "需安装 PawnIO 驱动（点卡片里的「安装 PawnIO 驱动」）后再以管理员身份运行";
+    return "未检测到 CPU 温度传感器";
+  }
+
+  function cpuPowerHint(cs) {
+    if (!cs || cs.pending) return "正在检测…";
+    if (!cs.elevated) return "需管理员权限（点「以管理员身份重启」自动提权）";
+    if (cs.driver === false) return "需安装 PawnIO 驱动（点「安装 PawnIO 驱动」）";
+    return "未检测到传感器";
+  }
+
+  function tempColor(temp, limits) {
+    const v = Number(temp);
+    if (!Number.isFinite(v)) return "";
+    const warnAt = (limits && limits.warn) || 80;
+    const failAt = (limits && limits.fail) || 90;
+    if (v >= failAt) return cssVar("--fail", "#ef4444");
+    if (v >= warnAt) return cssVar("--warn", "#f59e0b");
+    return cssVar("--ok", "#22c55e");
+  }
+
+  // PCIe 链路：每通道传输速率（GT/s）与理论单向带宽（GB/s，含 8b/10b 或 128b/130b 编码开销）
+  function pcieGTs(gen) {
+    const table = { 1: 2.5, 2: 5, 3: 8, 4: 16, 5: 32, 6: 64 };
+    return table[Number(gen)] || 0;
+  }
+
+  function pcieLaneGBps(gen) {
+    const table = { 1: 0.25, 2: 0.5, 3: 0.985, 4: 1.969, 5: 3.938, 6: 8.0 };
+    return table[Number(gen)] || 0;
+  }
+
+  function pcieBW(gen, width) {
+    const lane = pcieLaneGBps(gen);
+    const w = Number(width) || 0;
+    return lane > 0 && w > 0 ? lane * w : 0;
+  }
+
+  // DDR 代数的速度回退推断：DDR5 的 JEDEC 起步 4800 MT/s，DDR4 至多 ~4600；
+  // 后端提供 memory.ddr（插槽丝印名优先）时以后端为准。
+  function ddrFromSpeed(modules) {
+    const speeds = (modules || []).map((m) => Number(m.speed) || 0).filter((v) => v > 0);
+    if (!speeds.length) return "";
+    const s = Math.max(...speeds);
+    if (s >= 4800) return "DDR5";
+    if (s <= 4600) return "DDR4";
+    return "";
   }
 
   async function refreshHw() {
     const hw = await api("/api/hw");
     if (!hw || !hw.ok) return;
     store.hw = hw;
+    (hw.gpus || []).forEach((g) => {
+      [["temp_c", "core"], ["hotspot_c", "hotspot"], ["mem_temp_c", "mem"]].forEach(([key, field]) => {
+        const v = Number(g[key]);
+        if (Number.isFinite(v) && v > hwTempPeaks[field]) hwTempPeaks[field] = v;
+      });
+    });
     sampleHw(hw);
+    if (store.page === "overview") renderOverview();
     if (store.page === "monitor") renderMonitor();
     if (store.page === "run") renderGpuPicker(false);
   }
@@ -1354,7 +1543,223 @@
     return out;
   }
 
+  /* ---------------- 监测页：说明文字改为悬停查看 ---------------- */
+  let hwTipEl = null;
+  let hwTipCard = null;
+
+  function hwTipFoot(card) {
+    if (!card) return null;
+    for (const el of card.children) {
+      if (el.classList && el.classList.contains("meter-foot")) return el;
+    }
+    return null;
+  }
+
+  function hideHwTip() {
+    if (hwTipEl) hwTipEl.classList.remove("show");
+    if (hwTipCard) hwTipCard.classList.remove("tip-open");
+    hwTipCard = null;
+  }
+
+  function showHwTip(card) {
+    const foot = hwTipFoot(card);
+    if (!foot) return;
+    const text = String(foot.textContent || "").trim();
+    if (!text || text === "—") return;
+    if (!hwTipEl) {
+      hwTipEl = document.createElement("div");
+      hwTipEl.className = "hw-tip-pop";
+      hwTipEl.setAttribute("role", "tooltip");
+      document.body.appendChild(hwTipEl);
+    }
+    hwTipCard = card;
+    hwTipEl.textContent = text;
+    hwTipEl.classList.add("show");
+    card.classList.add("tip-open");
+
+    // 先归零再测量，避免上一次的位置影响尺寸
+    hwTipEl.style.left = "0px";
+    hwTipEl.style.top = "0px";
+    const tw = hwTipEl.offsetWidth;
+    const th = hwTipEl.offsetHeight;
+    const r = card.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.min(Math.max(8, r.left + 10), Math.max(8, vw - tw - 10));
+    const below = r.bottom + 8;
+    let top = below + th <= vh - 8 ? below : r.top - th - 8;
+    top = Math.max(8, Math.min(top, vh - th - 8));
+    hwTipEl.style.left = `${left}px`;
+    hwTipEl.style.top = `${top}px`;
+  }
+
+  /* 传感器条件不足（非管理员 / 缺 PawnIO 驱动）时，在温度与功耗卡片里给就地操作。
+     Windows 不允许静默提权：点按钮走系统 UAC 弹窗，同意后启动器以管理员身份重启。
+     PawnIO 驱动：官方安装程序已内置在 vendor/pawnio，点按钮提权静默安装并轮询结果。 */
+  let hwFixSig = "";
+  let hwFixBusy = false;
+  let hwElevatePending = false;
+  let hwPawnioBusy = false;
+  let hwPawnioTimer = null;
+
+  function hwFixActionsHtml(cs) {
+    if (!cs || cs.pending) return "";
+    const needElevate = cs.elevated === false;
+    const needPawnio = cs.driver === false;
+    if (!needElevate && !needPawnio) return "";
+    const busy = hwFixBusy || hwElevatePending;
+    const parts = [];
+    if (needElevate) {
+      const label = busy
+        ? t(hwElevatePending ? "等待管理员授权…" : "正在请求管理员权限…")
+        : t("以管理员身份重启");
+      parts.push(`<button class="btn small hw-fix-elevate" type="button"${busy ? " disabled" : ""}>${escapeHtml(label)}</button>`);
+    }
+    if (needPawnio) {
+      const pLabel = hwPawnioBusy ? t("正在安装 PawnIO 驱动…") : t("安装 PawnIO 驱动");
+      parts.push(`<button class="btn small ghost hw-fix-pawnio" type="button"${hwPawnioBusy ? " disabled" : ""}>${escapeHtml(pLabel)}</button>`);
+    }
+    parts.push(`<span class="hw-fix-tip">${escapeHtml(t("CPU 核心温度与封装功耗需要管理员权限 + PawnIO 驱动"))}</span>`);
+    return parts.join("");
+  }
+
+  function renderHwFix() {
+    const cs = ((store.hw || {}).cpu_sensors) || {};
+    const html = hwFixActionsHtml(cs);
+    if (html === hwFixSig) return;
+    hwFixSig = html;
+    ["#hw-temp-fix", "#hw-power-fix"].forEach((sel) => {
+      const box = $(sel);
+      if (!box) return;
+      box.innerHTML = html;
+      box.hidden = !html;
+    });
+  }
+
+  async function requestElevate() {
+    if (hwFixBusy || hwElevatePending) return;
+    hwFixBusy = true;
+    hwFixSig = "";
+    renderHwFix();
+    let res = null;
+    try {
+      res = await api("/api/elevate", {});
+    } catch (err) {
+      // 请求已送达但旧实例随后退出时，fetch 可能直接断掉：按已发出处理
+      res = { ok: true, message: "已发出管理员授权请求：若没有出现系统弹窗，请刷新页面重试" };
+    }
+    hwFixBusy = false;
+    hwFixSig = "";
+    if (res && res.ok) {
+      hwElevatePending = true;
+      toast(res.message || "已请求管理员权限，请在系统弹窗中点击「是」");
+      renderHwFix();
+      return;
+    }
+    hwElevatePending = false;
+    renderHwFix();
+    toast((res && (res.error || res.message)) || "请求管理员权限失败", true);
+  }
+
+  async function openPawnioDownload() {
+    const res = await api("/api/elevate/pawnio", {});
+    if (res && res.ok) toast(t("已在浏览器打开 PawnIO 下载页"));
+    else toast((res && res.error) || "打开 PawnIO 下载页失败", true);
+  }
+
+  function setPawnioBusy(busy) {
+    hwPawnioBusy = !!busy;
+    hwFixSig = "";
+    renderHwFix();
+  }
+
+  function stopPawnioPoll() {
+    if (hwPawnioTimer) clearTimeout(hwPawnioTimer);
+    hwPawnioTimer = null;
+  }
+
+  async function pollPawnioInstall() {
+    stopPawnioPoll();
+    let res = null;
+    try {
+      res = await api("/api/elevate/pawnio/status");
+    } catch (err) {
+      res = null;
+    }
+    if (!res || !res.ok) {
+      hwPawnioTimer = setTimeout(pollPawnioInstall, 1500);
+      return;
+    }
+    const st = res.state || "idle";
+    if (st === "installing") {
+      hwPawnioTimer = setTimeout(pollPawnioInstall, 800);
+      return;
+    }
+    if (st === "installed" || st === "reboot") {
+      setPawnioBusy(false);
+      if (st === "installed") toast(t("PawnIO 驱动已安装"));
+      else toast(t("PawnIO 已安装，需重启 Windows 后生效"));
+      try { await refreshHw(); } catch (err) { /* 下一轮轮询会再刷 */ }
+      hwFixSig = "";
+      renderHwFix();
+      // LHM 重载与首次采样要几秒，再刷新一次让读数与按钮状态稳定
+      setTimeout(() => { refreshHw().then(renderHwFix).catch(() => {}); }, 2600);
+      return;
+    }
+    setPawnioBusy(false);
+    if (st === "cancelled") toast(t("已取消 PawnIO 驱动安装（未同意 UAC 弹窗）"), true);
+    else if (st === "error") toast(res.message || t("PawnIO 驱动安装失败"), true);
+  }
+
+  async function installPawnio() {
+    if (hwPawnioBusy) return;
+    setPawnioBusy(true);
+    let res = null;
+    try {
+      res = await api("/api/elevate/pawnio/install", {});
+    } catch (err) {
+      res = { ok: false, error: "请求安装 PawnIO 驱动失败" };
+    }
+    if (res && res.ok) {
+      if (res.state !== "installed") toast(t("正在安装 PawnIO 驱动…如出现系统弹窗请点「是」"));
+      stopPawnioPoll();
+      hwPawnioTimer = setTimeout(pollPawnioInstall, res.state === "installed" ? 200 : 600);
+      return;
+    }
+    setPawnioBusy(false);
+    if (res && res.fallback) {
+      toast(t("内置安装程序不可用，已改为打开下载页"), true);
+      openPawnioDownload();
+      return;
+    }
+    toast((res && (res.error || res.message)) || "PawnIO 驱动安装失败", true);
+  }
+
+  function ensureHwTips() {
+    const page = $("#page-monitor");
+    if (!page) return;
+    if (page.dataset.fixBound !== "1") {
+      page.dataset.fixBound = "1";
+      page.addEventListener("click", (ev) => {
+        const btn = ev.target && ev.target.closest
+          ? ev.target.closest(".hw-fix-elevate, .hw-fix-pawnio") : null;
+        if (!btn) return;
+        if (btn.classList.contains("hw-fix-elevate")) requestElevate();
+        else installPawnio();
+      });
+    }
+    page.querySelectorAll(".card.meter").forEach((card) => {
+      if (card.dataset.tipBound === "1") return;
+      if (!hwTipFoot(card)) return;
+      card.dataset.tipBound = "1";
+      card.classList.add("has-tip");
+      card.addEventListener("mouseenter", () => showHwTip(card));
+      card.addEventListener("mouseleave", hideHwTip);
+    });
+  }
+
   function renderMonitor() {
+    ensureHwTips();
     const hw = store.hw || {};
     const cpu = hw.cpu || {};
     const mem = hw.memory || {};
@@ -1363,17 +1768,207 @@
     const gpus = (hw.gpus || []).slice()
       .sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0));
 
+    const power = hw.power || {};
+    const cs = hw.cpu_sensors || {};
+    if ($("#hw-power-card")) {
+      const gpuAvail = power.gpu_available !== undefined ? !!power.gpu_available : !!power.available;
+      const cpuAvail = power.cpu_available === true;
+      const gpuW = Number(gpuAvail ? (power.gpu_w ?? power.total_w) : 0) || 0;
+      const cpuW = Number(cpuAvail ? power.cpu_w : 0) || 0;
+      const pwTotal = Number(power.total_w) || 0;
+      const pwLimit = Number(power.limit_w) || 0;
+      const pwKwh = Number(power.kwh) || 0;
+      const gpuLimitW = Number(power.gpu_limit_w) || pwLimit || 0;
+      $("#hw-power").textContent = gpuAvail
+        ? (gpuLimitW > 0
+            ? fmtNum(gpuW, gpuW >= 100 ? 0 : 1) + " / " + fmtNum(gpuLimitW, 0)
+            : (gpuW >= 100 ? fmtNum(gpuW, 0) : fmtNum(gpuW, 1)))
+        : "—";
+      if ($("#hw-power-cpu")) {
+        const cpuLimitW = Number(power.cpu_limit_w) || cpuTdpW(cpu.name) || 0;
+        const cpuPeakW = Number(cs.power_peak_w) || 0;
+        const cpuMaxW = cpuLimitW > 0 ? cpuLimitW : cpuPeakW;
+        $("#hw-power-cpu").textContent = cpuAvail
+          ? (cpuMaxW > 0
+              ? fmtNum(cpuW, cpuW >= 100 ? 0 : 1) + " / " + fmtNum(cpuMaxW, cpuMaxW >= 100 ? 0 : 1)
+              : (cpuW >= 100 ? fmtNum(cpuW, 0) : fmtNum(cpuW, 1)))
+          : "—";
+        $("#hw-power-cpu").style.color = cpuAvail ? "" : "var(--muted)";
+      }
+      $("#hw-power-kwh").textContent = power.available ? (pwKwh >= 0.1 ? pwKwh.toFixed(3) : pwKwh.toFixed(4)) : "0.000";
+      if (power.available) {
+        $("#hw-power-bar").style.width = Math.min(100, (gpuAvail && pwLimit > 0 ? (gpuW / pwLimit) * 100 : 0)) + "%";
+        const parts = [];
+        if (gpuAvail) parts.push(`GPU ${fmtNum(gpuW, 1)} W`);
+        if (cpuAvail) parts.push(`CPU ${fmtNum(cpuW, 1)} W`);
+        parts.push(`合计 ${fmtNum(pwTotal, 1)} W`);
+        parts.push(`峰值 ${fmtNum(power.peak_w, 1)} W`);
+        parts.push(`累计 ${fmtNum(power.wh, 2)} Wh`);
+        parts.push(`自监测起 ${Math.floor((Number(power.elapsed_s) || 0) / 60)} 分钟`);
+        // 右上角改为 GPU 风扇转速实时百分比(功率上限已在显卡功耗盒内以「当前 / 上限」显示)
+        // 含 0%(风扇停转是真实读数);仅当字段缺失/无效时排除
+        const fanVals = gpus.map((g) => g.fan_pct)
+          .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+          .map(Number);
+        let meta = "";
+        if (fanVals.length) {
+          const fanAvg = fanVals.reduce((a, b) => a + b, 0) / fanVals.length;
+          meta = gpus.length > 1
+            ? "GPU 风扇均 " + fmtNum(fanAvg, 0) + "%"
+            : "GPU 风扇 " + fmtNum(fanVals[0], 0) + "%";
+        } else if (gpuAvail) {
+          meta = "GPU 风扇 —";
+        } else if (cpuAvail) {
+          meta = "CPU " + fmtNum(cpuW, 0) + " W";
+        } else {
+          meta = "实时采样中";
+        }
+        $("#hw-power-meta").textContent = meta;
+        let foot = parts.join(" · ");
+        foot += "。按采样时间积分，统计 GPU 与 CPU 封装功耗（CPU Package），不含主板/风扇/电源损耗。";
+        if (!cpuAvail) foot += ` CPU 功耗不可用：${cpuPowerHint(cs)}。`;
+        const cardText = (power.cards || []).map((c) => `GPU ${c.index} ${fmtNum(c.power_w, 1)} W`).join(" · ");
+        if (cardText && (power.cards || []).length > 1) foot += ` ${cardText}。`;
+        $("#hw-power-foot").textContent = foot;
+      } else {
+        $("#hw-power").textContent = "—";
+        if ($("#hw-power-cpu")) $("#hw-power-cpu").textContent = "—";
+        $("#hw-power-kwh").textContent = "0.000";
+        $("#hw-power-bar").style.width = "0%";
+        $("#hw-power-meta").textContent = "未检测到功耗传感器";
+        $("#hw-power-foot").textContent =
+          `未检测到 GPU 功耗（需要 NVIDIA 显卡，经 nvidia-smi 读取）。CPU 功耗不可用：${cpuPowerHint(cs)}。`;
+      }
+    }
+
     if (cpu.usage !== undefined) {
       $("#hw-cpu").textContent = fmtNum(cpu.usage, 0);
       $("#hw-cpu-bar").style.width = Math.min(100, cpu.usage) + "%";
       $("#hw-cpu-meta").textContent = t("{c} 核 / {t} 线程", { c: cpu.cores || "?", t: cpu.threads || "?" });
-      $("#hw-cpu-foot").textContent = `${cpu.name || "CPU"}${cpu.freq_mhz ? ` · 当前 ${cpu.freq_mhz} MHz` : ""}`;
+
+      const lines = [];
+      lines.push(`${cpu.name || "CPU"}${cpu.freq_mhz ? ` · 当前 ${cpu.freq_mhz} MHz` : ""}`);
+      lines.push("AVX2 为 Basalt-Ada 运行必需指令集，指令集支持情况见概览页「显存 / 内存」栏顶部。温度读数见右侧温度卡片。");
+      $("#hw-cpu-foot").textContent = lines.join("\n");
+    }
+
+    // 温度卡片（原 CPU 的温度框拆出）：CPU 温度 + GPU 温度 + GPU 热点 + 显存结温
+    if ($("#hw-temp-card")) {
+      const tempOk = !cs.pending && cs.temp_c !== null && cs.temp_c !== undefined;
+      const peakOk = !cs.pending && cs.temp_peak_c !== null && cs.temp_peak_c !== undefined;
+      const gpuTemps = gpus.map((g) => Number(g.temp_c) || 0).filter((v) => v > 0);
+      const gpuTemp = gpuTemps.length ? Math.max(...gpuTemps) : null;
+      const hotspotTemps = gpus.map((g) => Number(g.hotspot_c) || 0).filter((v) => v > 0);
+      const hotspot = hotspotTemps.length ? Math.max(...hotspotTemps) : null;
+      const memTemps = gpus.map((g) => Number(g.mem_temp_c) || 0).filter((v) => v > 0);
+      const memTemp = memTemps.length ? Math.max(...memTemps) : null;
+
+      // 标题统一为「温度」（CPU / GPU / 热点 / 显存都在这一张卡里）
+      const tempTitle = $("#hw-temp-title");
+      if (tempTitle) tempTitle.textContent = "温度";
+      // 右上角改为摄氏/华氏切换按钮(状态记入 localStorage)
+      const unitBtn = $("#hw-temp-unit");
+      if (unitBtn) {
+        unitBtn.textContent = tempUnitF ? "°F" : "°C";
+        unitBtn.onclick = () => {
+          tempUnitF = !tempUnitF;
+          try { localStorage.setItem("basalt.tempUnitF", tempUnitF ? "1" : "0"); } catch (e) { /* 隐私模式等忽略 */ }
+          renderMonitor();
+        };
+      }
+
+      // 单位换算:°F = °C × 9/5 + 32;颜色阈值仍按摄氏判定
+      const tempIsF = tempUnitF === true;
+      const tempUnitLabel = tempIsF ? "°F" : "°C";
+      const fmtT = (c) => {
+        if (c === null || c === undefined || !Number.isFinite(Number(c))) return "—";
+        const v = tempIsF ? Number(c) * 9 / 5 + 32 : Number(c);
+        return fmtNum(v, 0);
+      };
+      const fmtTPair = (cur, peak) => {
+        if (cur === null || cur === undefined || !Number.isFinite(Number(cur))) return "—";
+        const p = (peak === null || peak === undefined || !Number.isFinite(Number(peak)) || Number(peak) <= 0) ? null : Number(peak);
+        return p !== null ? fmtT(cur) + " / " + fmtT(p) : fmtT(cur);
+      };
+      document.querySelectorAll("#hw-temp-card .temp-grid .meter-value i").forEach((el) => {
+        el.textContent = tempUnitLabel;
+      });
+
+      // GPU 三项峰值(遥测会话级跟踪;重启前无峰值字段时只显示当前值)
+      const maxOfPos = (arr) => {
+        const f = arr.map((v) => Number(v) || 0).filter((v) => v > 0);
+        return f.length ? Math.max(...f) : null;
+      };
+      // 峰值优先取后端会话字段(重启后可用),否则用前端兜底跟踪(立即可用)
+      const pickPeak = (backend, fb) => (backend !== null ? backend : (fb > 0 ? fb : null));
+      const gpuPeak = pickPeak(maxOfPos(gpus.map((g) => g.temp_c_peak)), hwTempPeaks.core);
+      const hotspotPeak = pickPeak(maxOfPos(gpus.map((g) => g.hotspot_c_peak)), hwTempPeaks.hotspot);
+      const memPeak = pickPeak(maxOfPos(gpus.map((g) => g.mem_temp_c_peak)), hwTempPeaks.mem);
+
+      const setTempPair = (sel, cur, peak, limits) => {
+        const el = $(sel);
+        if (!el) return;
+        const ok = cur !== null && cur !== undefined && Number.isFinite(Number(cur));
+        el.textContent = fmtTPair(cur, peak);
+        el.style.color = ok ? tempColor(cur, limits) : "var(--muted)";
+      };
+      setTempPair("#hw-temp-cpu", tempOk ? cs.temp_c : null, peakOk ? cs.temp_peak_c : null);
+      setTempPair("#hw-temp-gpu", gpuTemp, gpuPeak);
+      setTempPair("#hw-temp-hotspot", hotspot, hotspotPeak, { warn: 90, fail: 100 });
+      setTempPair("#hw-temp-mem", memTemp, memPeak, { warn: 95, fail: 105 });
+      fitTempValues();
+
+      const tempFoot = [];
+      if (tempOk) {
+        const src = cs.temp_source || "";
+        let where = "";
+        if (src === "LibreHardwareMonitor") {
+          const coreNote = cs.core_max_c !== null && cs.core_max_c !== undefined
+            && Number(cs.core_max_c) !== Number(cs.temp_c)
+            ? "，核心最高 " + fmtT(cs.core_max_c) + tempUnitLabel : ""
+          where = `${cs.temp_name || "CPU Package"}${coreNote} · ${src}`;
+        } else if (src) {
+          where = `来源 ${src}${cs.zone ? ` ${cs.zone}` : ""}（固件热区，非核心 DTS）`;
+        }
+        tempFoot.push("CPU：" + where + (peakOk ? " · 监测峰值 " + fmtT(cs.temp_peak_c) + tempUnitLabel : ""));
+      } else {
+        tempFoot.push(`CPU 温度不可用：${cpuTempHint(cs)}`);
+      }
+      if (gpuTemp !== null) {
+        tempFoot.push(gpus.length > 1
+          ? `GPU：${gpuTemps.length} 张卡取最高，来自 nvidia-smi（edge 传感器）`
+          : "GPU：核心温度来自 nvidia-smi（edge 传感器）");
+      } else if (!gpus.length) {
+        tempFoot.push("GPU 温度不可用：未检测到 NVIDIA 显卡");
+      } else {
+        tempFoot.push("GPU 温度不可用：显卡未报告温度");
+      }
+      if (hotspot !== null || memTemp !== null) {
+        const missing = [
+          hotspot === null ? "本卡未提供热点" : "",
+          memTemp === null ? "本卡未提供显存温度" : "",
+        ].filter(Boolean).join("，");
+        tempFoot.push(`热点 / 显存：来自 ${cs.gpu_temp_source || "LibreHardwareMonitor"}（NVAPI）${missing ? `，${missing}` : ""}`);
+      } else {
+        tempFoot.push("热点 / 显存温度不可用：GeForce 的 nvidia-smi 不暴露这两项，需经 NVAPI（LibreHardwareMonitor）读取；当前未读到，可能是显卡/驱动不提供该传感器。");
+      }
+      tempFoot.push("热点（Hot Spot）是 GPU 核心内最热探测点，显存（Memory Junction）是 GDDR 颗粒结温，两者是不同传感器，通常显存读数更高。");
+      $("#hw-temp-foot").textContent = tempFoot.join("\n");
     }
 
     if (mem.total) {
-      $("#hw-mem").textContent = fmtNum(mem.percent, 0);
+      const memTotalGib = mem.total / 1024 ** 3;
+      const memUsedGib = mem.used / 1024 ** 3;
+      $("#hw-mem").textContent = fmtNum(memUsedGib, 1) + " / " + fmtNum(memTotalGib, 1);
+      const memUnit = $("#hw-mem-unit");
+      if (memUnit) memUnit.textContent = "GB";
       $("#hw-mem-bar").style.width = Math.min(100, mem.percent || 0) + "%";
       $("#hw-mem-meta").textContent = fmtBytes(mem.total);
+      const memTitle = $("#hw-mem-title");
+      if (memTitle) {
+        const ddr = mem.ddr || ddrFromSpeed(mem.modules);
+        memTitle.textContent = ddr ? "内存 · " + ddr : "内存 · DDR";
+      }
       const mods = (mem.modules || [])
         .map((m) => `${m.size_gib} GiB${m.speed ? ` ${m.speed} MT/s` : ""}`)
         .join(" + ");
@@ -1416,49 +2011,61 @@
     const vramBox = $("#hw-gpu-vram-list");
     if (gpus.length) {
       const allTotalGiB = gpus.reduce((sum, g) => sum + (Number(g.vram_total_mib) || 0) / 1024, 0);
+      // 卡片头不再显示显卡型号（型号在概览页与引擎管理页可见）
       $("#hw-gpu-meta").textContent = gpus.length > 1
         ? t("{n} 张卡", { n: gpus.length })
-        : (gpus[0].name || "GPU");
+        : "GPU " + (gpus[0].index ?? 0);
       $("#hw-vram-meta").textContent = gpus.length > 1
         ? t("合计 {x} GiB", { x: allTotalGiB.toFixed(1) })
         : t("总共 {x} GiB", { x: allTotalGiB.toFixed(1) });
-      if (loadBox) {
-        loadBox.innerHTML = gpus.map((g, i) => {
-          const idx = g.index ?? i;
-          const role = gpus.length > 1 ? (i === 0 ? "主卡" : (i === 1 ? "副卡" : t("卡 {n}", { n: i + 1 }))) : "";
-          const cls = i === 0 ? "main" : (i === 1 ? "second" : "");
-          const util = Math.max(0, Math.min(100, Number(g.util) || 0));
-          const foot = t("{temp}°C · {pw}/{pl} W", {
-            temp: fmtNum(g.temp_c, 0), pw: fmtNum(g.power_w, 0), pl: fmtNum(g.power_limit_w, 0),
-          }) + (g.clock_mhz ? ` · ${g.clock_mhz} MHz` : "");
-          return `<div class="hw-gpu-item ${cls}"><div class="hw-gpu-item-head">`
-            + `<span class="hw-gpu-name"><i class="hw-gpu-dot" style="background:${gpuChartColor(i)}"></i>`
-            + (role ? `<span class="ov-gpu-role">${escapeHtml(role)}</span>` : "")
-            + `GPU ${escapeHtml(String(idx))} · ${escapeHtml(g.name || "NVIDIA GPU")}</span>`
-            + `<b class="hw-gpu-val">${fmtNum(util, 0)}<i>%</i></b></div>`
-            + `<div class="bar"><i style="width:${util}%;background:${gpuChartColor(i)}"></i></div>`
-            + `<div class="hw-gpu-sub">${escapeHtml(foot)}</div></div>`;
-        }).join("");
-      }
-      if (vramBox) {
-        vramBox.innerHTML = gpus.map((g, i) => {
-          const idx = g.index ?? i;
-          const role = gpus.length > 1 ? (i === 0 ? "主卡" : (i === 1 ? "副卡" : t("卡 {n}", { n: i + 1 }))) : "";
-          const cls = i === 0 ? "main" : (i === 1 ? "second" : "");
-          const totalGiB = (Number(g.vram_total_mib) || 0) / 1024;
-          const usedGiB = (Number(g.vram_used_mib) || 0) / 1024;
-          const pct = totalGiB ? Math.min(100, (usedGiB / totalGiB) * 100) : 0;
-          const foot = t("空闲 {f} GiB · 占用 {p}%", {
-            f: Math.max(totalGiB - usedGiB, 0).toFixed(1), p: pct.toFixed(0),
-          });
-          return `<div class="hw-gpu-item ${cls}"><div class="hw-gpu-item-head">`
-            + `<span class="hw-gpu-name"><i class="hw-gpu-dot" style="background:${gpuChartColor(i)}"></i>`
-            + (role ? `<span class="ov-gpu-role">${escapeHtml(role)}</span>` : "")
-            + `GPU ${escapeHtml(String(idx))} · ${escapeHtml(g.name || "NVIDIA GPU")}</span>`
-            + `<b class="hw-gpu-val">${usedGiB.toFixed(1)}<i> / ${totalGiB.toFixed(1)} GiB</i></b></div>`
-            + `<div class="bar"><i style="width:${pct}%;background:${gpuChartColor(i)}"></i></div>`
-            + `<div class="hw-gpu-sub">${escapeHtml(foot)}</div></div>`;
-        }).join("");
+      if (gpus.length === 1) {
+        // 单卡：与磁盘/内存卡片同款式——大百分比 + 进度条 + 脚注
+        const g = gpus[0];
+        const color = gpuChartColor(0);
+        const util = Math.max(0, Math.min(100, Number(g.util) || 0));
+        if (loadBox) {
+          loadBox.innerHTML = '<div class="meter-value"><b>' + fmtNum(util, 0) + '</b><i>%</i></div>'
+            + '<div class="bar"><i style="width:' + util + '%;background:' + color + '"></i></div>';
+        }
+        const totalGiB = (Number(g.vram_total_mib) || 0) / 1024;
+        const usedGiB = (Number(g.vram_used_mib) || 0) / 1024;
+        const vpct = totalGiB ? Math.min(100, (usedGiB / totalGiB) * 100) : 0;
+        if (vramBox) {
+          vramBox.innerHTML = '<div class="meter-value"><b>' + usedGiB.toFixed(1) + ' / ' + totalGiB.toFixed(1) + '</b><i>GB</i></div>'
+            + '<div class="bar"><i style="width:' + vpct + '%;background:' + color + '"></i></div>';
+        }
+      } else {
+        // 多卡：保留逐卡列表（编号 + 主/副卡角色，不显示型号）
+        if (loadBox) {
+          loadBox.innerHTML = gpus.map((g, i) => {
+            const idx = g.index ?? i;
+            const role = i === 0 ? "主卡" : (i === 1 ? "副卡" : t("卡 {n}", { n: i + 1 }));
+            const cls = i === 0 ? "main" : (i === 1 ? "second" : "");
+            const util = Math.max(0, Math.min(100, Number(g.util) || 0));
+            return '<div class="hw-gpu-item ' + cls + '"><div class="hw-gpu-item-head">'
+              + '<span class="hw-gpu-name"><i class="hw-gpu-dot" style="background:' + gpuChartColor(i) + '"></i>'
+              + '<span class="ov-gpu-role">' + escapeHtml(role) + '</span>'
+              + 'GPU ' + escapeHtml(String(idx)) + '</span>'
+              + '<b class="hw-gpu-val">' + fmtNum(util, 0) + '<i>%</i></b></div>'
+              + '<div class="bar"><i style="width:' + util + '%;background:' + gpuChartColor(i) + '"></i></div></div>';
+          }).join("");
+        }
+        if (vramBox) {
+          vramBox.innerHTML = gpus.map((g, i) => {
+            const idx = g.index ?? i;
+            const role = i === 0 ? "主卡" : (i === 1 ? "副卡" : t("卡 {n}", { n: i + 1 }));
+            const cls = i === 0 ? "main" : (i === 1 ? "second" : "");
+            const totalGiB = (Number(g.vram_total_mib) || 0) / 1024;
+            const usedGiB = (Number(g.vram_used_mib) || 0) / 1024;
+            const pct = totalGiB ? Math.min(100, (usedGiB / totalGiB) * 100) : 0;
+            return '<div class="hw-gpu-item ' + cls + '"><div class="hw-gpu-item-head">'
+              + '<span class="hw-gpu-name"><i class="hw-gpu-dot" style="background:' + gpuChartColor(i) + '"></i>'
+              + '<span class="ov-gpu-role">' + escapeHtml(role) + '</span>'
+              + 'GPU ' + escapeHtml(String(idx)) + '</span>'
+              + '<b class="hw-gpu-val">' + usedGiB.toFixed(1) + '<i> / ' + totalGiB.toFixed(1) + ' GB</i></b></div>'
+              + '<div class="bar"><i style="width:' + pct + '%;background:' + gpuChartColor(i) + '"></i></div></div>';
+          }).join("");
+        }
       }
     } else {
       $("#hw-gpu-meta").textContent = "未检测到 NVIDIA 显卡";
@@ -1466,11 +2073,100 @@
       if (loadBox) loadBox.innerHTML = '<div class="meter-foot">—</div>';
       if (vramBox) vramBox.innerHTML = '<div class="meter-foot">—</div>';
     }
+
+    // PCIe 链路卡片：单卡与磁盘/内存同款式——大 Gen×宽度 + 理论带宽 + 占比条 + 脚注；多卡保留逐卡列表
+    const pcieBox = $("#hw-pcie-list");
+    if (pcieBox) {
+      const pcieMeta = $("#hw-pcie-meta");
+      const pcieFoot = $("#hw-pcie-foot");
+      const pcieGpus = gpus.filter((g) => Number(g.pcie_gen) > 0 && Number(g.pcie_width) > 0);
+      if (!gpus.length) {
+        pcieBox.innerHTML = '<div class="meter-foot">—</div>';
+        if (pcieMeta) pcieMeta.textContent = "未检测到 NVIDIA 显卡";
+        if (pcieFoot) pcieFoot.textContent = "需要 NVIDIA 显卡（经 nvidia-smi 读取当前链路代际与通道宽度）。";
+      } else if (!pcieGpus.length) {
+        pcieBox.innerHTML = '<div class="meter-foot">—</div>';
+        if (pcieMeta) pcieMeta.textContent = "未提供 PCIe 字段";
+        if (pcieFoot) pcieFoot.textContent = "该显卡或驱动没有返回 pcie.link.gen / pcie.link.width 字段。";
+      } else {
+        if (pcieMeta) {
+          if (pcieGpus.length > 1) {
+            pcieMeta.textContent = t("{n} 张卡", { n: pcieGpus.length });
+          } else {
+            const gm = Number(pcieGpus[0].pcie_gen_max) || 0;
+            const wm = Number(pcieGpus[0].pcie_width_max) || 0;
+            pcieMeta.textContent = gm > 0 && wm > 0 ? "最大 Gen" + gm + "×" + wm : "—";
+          }
+        }
+        if (pcieGpus.length === 1) {
+          const g = pcieGpus[0];
+          const gen = Number(g.pcie_gen) || 0;
+          const width = Number(g.pcie_width) || 0;
+          const genMax = Number(g.pcie_gen_max) || gen;
+          const widthMax = Number(g.pcie_width_max) || width;
+          const curBW = pcieBW(gen, width);
+          const maxBW = pcieBW(genMax, widthMax);
+          const ratio = maxBW > 0 ? Math.min(100, (curBW / maxBW) * 100) : 0;
+          pcieBox.innerHTML = '<div class="meter-value"><b>Gen' + gen + '×' + width + '</b>'
+            + '<i>' + (curBW > 0 ? fmtNum(curBW, 1) + " GB/s" : "") + '</i></div>'
+            + '<div class="bar"><i style="width:' + ratio + '%;background:' + gpuChartColor(0) + '"></i></div>';
+        } else {
+          pcieBox.innerHTML = pcieGpus.map((g, i) => {
+            const idx = g.index ?? i;
+            const gen = Number(g.pcie_gen) || 0;
+            const width = Number(g.pcie_width) || 0;
+            const genMax = Number(g.pcie_gen_max) || gen;
+            const widthMax = Number(g.pcie_width_max) || width;
+            const curBW = pcieBW(gen, width);
+            const maxBW = pcieBW(genMax, widthMax);
+            const ratio = maxBW > 0 ? Math.min(100, (curBW / maxBW) * 100) : 0;
+            const gt = pcieGTs(gen);
+            const cls = i === 0 ? "main" : (i === 1 ? "second" : "");
+            const color = gpuChartColor(i);
+            const atMax = gen >= genMax && width >= widthMax;
+            const sub = [
+              gt > 0 ? gt + " GT/s 每通道" : "",
+              maxBW > 0 ? "最大支持 Gen " + genMax + " ×" + widthMax + "（" + fmtNum(maxBW, 1) + " GB/s）" : "",
+              atMax ? "当前已跑满上限" : "当前低于上限：轻载省电降速，负载上来会自动恢复",
+            ].filter(Boolean).join(" · ");
+            return '<div class="hw-gpu-item ' + cls + '"><div class="hw-gpu-item-head">'
+              + '<span class="hw-gpu-name"><i class="hw-gpu-dot" style="background:' + color + '"></i>'
+              + 'GPU ' + escapeHtml(String(idx)) + ' · Gen ' + gen + ' · ×' + width + '</span>'
+              + '<b class="hw-gpu-val">' + (curBW > 0 ? fmtNum(curBW, 1) : "—") + '<i>GB/s</i></b></div>'
+              + '<div class="bar"><i style="width:' + ratio + '%;background:' + color + '"></i></div>'
+              + '<div class="hw-gpu-sub">' + escapeHtml(sub) + '</div></div>';
+          }).join("");
+        }
+        const degraded = pcieGpus.some((g) => (Number(g.pcie_gen) || 0) < (Number(g.pcie_gen_max) || 0)
+          || (Number(g.pcie_width) || 0) < (Number(g.pcie_width_max) || 0));
+        const footParts = [];
+        if (pcieGpus.length === 1) {
+          const g0 = pcieGpus[0];
+          const genMax0 = Number(g0.pcie_gen_max) || 0;
+          const widthMax0 = Number(g0.pcie_width_max) || 0;
+          if (genMax0 > 0) {
+            const maxBW0 = pcieBW(genMax0, widthMax0);
+            const gt0 = pcieGTs(Number(g0.pcie_gen) || 0);
+            footParts.push("最大支持 Gen " + genMax0 + " ×" + widthMax0
+              + (maxBW0 > 0 ? "（" + fmtNum(maxBW0, 1) + " GB/s）" : "")
+              + (gt0 > 0 ? " · " + gt0 + " GT/s 每通道" : ""));
+          }
+        }
+        footParts.push("当前链路来自 nvidia-smi 的 pcie.link.gen/width.current；理论速度 = 每通道速率 × 通道数（已扣编码开销）。");
+        if (degraded) {
+          footParts.push("空闲或轻载时 NVIDIA 驱动会把链路降到 Gen1 等低速档省电，负载上来自动恢复；要判断是否插错槽位或通道被拆分，看「最大支持」那一项。");
+        } else {
+          footParts.push("当前链路等于最大能力，插槽与通道正常。");
+        }
+        if (pcieFoot) pcieFoot.textContent = footParts.join("\n");
+      }
+    }
+
     drawHwCharts(hw);
+    renderHwFix();
 
     renderEngineStats();
     renderExpertMap();
-    renderMachine();
   }
 
 
@@ -1573,33 +2269,101 @@
     }
   }
 
+  const ENS_LIVE_STATE = {
+    unloaded: "未加载", loading: "加载中", asleep: "休眠中", idle: "空闲",
+    reading: "读取提示词", generating: "生成中",
+  };
+  const ENS_PHASE_TEXT = {
+    thinking: "思考中", answering: "回答中", "tool call": "工具调用", tool_call: "工具调用",
+    "reading the prompt": "读取提示词",
+  };
+  const FINISH_LABELS = {
+    stop: "正常停止", length: "达到长度上限", cancelled: "已取消", cancel: "已取消",
+    disconnect: "客户端断开", error: "错误", room: "KV 空间不足",
+  };
+
+  function ensStateLabel(state, phase, running) {
+    if (!running) return t("未运行");
+    const base = ENS_LIVE_STATE[state] || (state || t("运行中"));
+    const ph = ENS_PHASE_TEXT[String(phase || "").toLowerCase()];
+    if (ph && (state === "reading" || state === "generating")) return `${t(base)} · ${t(ph)}`;
+    return t(base);
+  }
+
+  function fmtSeconds(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+    const s = Number(v);
+    if (s < 1) return `${Math.max(0, Math.round(s * 1000))} ms`;
+    if (s < 10) return `${s.toFixed(2)} s`;
+    return `${s.toFixed(1)} s`;
+  }
+
+  function fmtSize0(n) {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+    return Number(n) <= 0 ? "0 B" : fmtBytes(Number(n));
+  }
+
+  function setText(sel, value) {
+    const el = $(sel);
+    if (el) el.textContent = value;
+  }
+
   function renderEngineStats() {
     const ens = store.ens || {};
     const m = ens.metrics || {};
     const live = ens.status || {};
     const running = !!ens.running;
-    $("#ens-state").textContent = running ? "运行中" : "未运行";
+    const state = m.state || "";
+    setText("#ens-state", ensStateLabel(state, m.phase, running));
+
+    const loadBox = $("#ens-load");
+    const loadBar = $("#ens-load-bar");
+    const loadMeta = $("#ens-load-meta");
+    if (loadBox && loadBar) {
+      const load = m.load || {};
+      const pct = load.percent !== null && load.percent !== undefined && Number.isFinite(Number(load.percent))
+        ? Math.max(0, Math.min(100, Number(load.percent))) : null;
+      const gib = load.gib !== null && load.gib !== undefined ? Number(load.gib) : null;
+      const showLoad = running && (state === "loading" || pct !== null || gib !== null);
+      loadBox.hidden = !showLoad;
+      if (showLoad) {
+        if (pct !== null) {
+          loadBar.classList.remove("indeterminate");
+          loadBar.style.width = pct + "%";
+        } else {
+          loadBar.classList.add("indeterminate");
+          loadBar.style.width = "35%";
+        }
+        const bits = [load.kind === "wake" ? t("唤醒权重") : t("加载权重")];
+        if (pct !== null) bits.push(`${fmtNum(pct, 0)}%`);
+        if (gib !== null) bits.push(t("已放置 {v} GiB", { v: fmtNum(gib, 2) }));
+        if (loadMeta) loadMeta.textContent = bits.join(" · ");
+      }
+    }
 
     if (!running) {
-      ["ens-decode", "ens-prefill", "ens-draft", "ens-prefix", "ens-slots", "ens-tokens"].forEach((id) => {
-        $(`#${id}`).textContent = "—";
+      ["#ens-decode", "#ens-prefill", "#ens-draft", "#ens-prefix", "#ens-slots", "#ens-tokens"].forEach((sel) => {
+        setText(sel, "—");
       });
-      $("#ens-foot").textContent = "引擎没在运行：到「运行」里启动。";
+      setText("#ens-foot", "引擎没在运行：到「运行」里启动。");
       drawEnsSpark([]);
+      renderEngineKv(false, m);
+      renderEngineExperts(false, m, ens);
+      renderEngineLatency(false, m);
       return;
     }
 
-    $("#ens-decode").textContent = `${fmtNum(m.decode_tps, 0)} tok/s`;
-    $("#ens-prefill").textContent = `${fmtNum(m.prefill_tps, 0)} tok/s`;
-    $("#ens-draft").textContent = m.draft_total
+    setText("#ens-decode", `${fmtNum(m.decode_tps, 0)} tok/s`);
+    setText("#ens-prefill", `${fmtNum(m.prefill_tps, 0)} tok/s`);
+    setText("#ens-draft", m.draft_total
       ? `${Math.round((100 * (m.draft_ok || 0)) / m.draft_total)}%（${m.draft_ok || 0}/${m.draft_total}）`
-      : "—";
-    $("#ens-prefix").textContent = m.prefix_hit ? `${fmtNum(m.prefix_hit, 0)}%` : "—";
-    $("#ens-slots").textContent = `${m.running || 0} / ${m.waiting || 0}`;
-    $("#ens-tokens").textContent = (m.gen_tokens_total || 0).toLocaleString();
+      : "—");
+    setText("#ens-prefix", m.prefix_hit ? `${fmtNum(m.prefix_hit, 0)}%` : "—");
+    setText("#ens-slots", `${m.running || 0} / ${m.waiting || 0}`);
+    setText("#ens-tokens", (m.gen_tokens_total || 0).toLocaleString());
 
     const ctx = (live.context || {}).max_positions || m.max_context || 0;
-    const uptime = (store.engine || {}).uptime || live.uptime_s || 0;
+    const uptime = (store.engine || {}).uptime || live.uptime_s || m.uptime_s || 0;
     const parts = [
       t("请求 {n} 次", { n: m.requests_total || 0 }),
       m.avg_latency_s ? t("平均 {v} s", { v: fmtNum(m.avg_latency_s, 2) }) : "",
@@ -1608,8 +2372,226 @@
       uptime ? t("已运行 {t}", { t: fmtUptime(uptime) }) : "",
       live.model ? t("模型 {m}", { m: live.model }) : "",
     ].filter(Boolean);
-    $("#ens-foot").textContent = parts.join(" · ");
+    setText("#ens-foot", parts.join(" · "));
     drawEnsSpark(ensHistory);
+    renderEngineKv(true, m);
+    renderEngineExperts(true, m, ens);
+    renderEngineLatency(true, m);
+  }
+
+  /* ---------------- 监测页：KV / 专家分层 / 延迟与完成质量 ---------------- */
+  function renderEngineKv(running, m) {
+    const kv = m.kv || {};
+    if (!running) {
+      ["#kv-fill", "#kv-used", "#kv-cap", "#kv-refused", "#kv-preempt"].forEach((sel) => setText(sel, "—"));
+      const bar = $("#kv-bar");
+      if (bar) { bar.style.width = "0%"; bar.className = "kv"; }
+      setText("#kv-meta", "—");
+      setText("#kv-foot", "引擎没在运行：KV 占用、拒绝与抢占在启动后显示。");
+      return;
+    }
+    const used = kv.used_tokens, cap = kv.capacity_tokens, fill = kv.fill_pct;
+    const hasFill = fill !== null && fill !== undefined;
+    setText("#kv-fill", hasFill ? `${fmtNum(fill, 1)}%` : "—");
+    setText("#kv-used", used !== null && used !== undefined ? Number(used).toLocaleString() : "—");
+    setText("#kv-cap", cap !== null && cap !== undefined ? Number(cap).toLocaleString() : "—");
+    const bar = $("#kv-bar");
+    if (bar) {
+      const width = hasFill ? Math.max(0, Math.min(100, Number(fill))) : 0;
+      bar.style.width = width + "%";
+      bar.className = "kv" + (width >= 90 ? " full" : width >= 75 ? " warn" : "");
+    }
+    const admit = kv.refused_admit, grow = kv.refused_grow;
+    setText("#kv-refused", (admit !== null && admit !== undefined) || (grow !== null && grow !== undefined)
+      ? `${admit !== null && admit !== undefined ? admit : "—"} / ${grow !== null && grow !== undefined ? grow : "—"}`
+      : "—");
+    const pn = kv.preempted_now, pt = kv.preemptions_total;
+    setText("#kv-preempt", (pn !== null && pn !== undefined) || (pt !== null && pt !== undefined)
+      ? `${pn !== null && pn !== undefined ? pn : "—"} / ${pt !== null && pt !== undefined ? pt : "—"}`
+      : "—");
+    let meta = "—";
+    if (hasFill) meta = t("已用 {p}%", { p: fmtNum(fill, 1) });
+    else if (used !== null && used !== undefined) meta = t("已用 {n} tokens", { n: Number(used).toLocaleString() });
+    setText("#kv-meta", meta);
+
+    const parts = [];
+    if (kv.used_peak_tokens !== null && kv.used_peak_tokens !== undefined) {
+      parts.push(t("峰值 {n} tokens", { n: Number(kv.used_peak_tokens).toLocaleString() }));
+    }
+    if (kv.preemption_seconds !== null && kv.preemption_seconds !== undefined) {
+      parts.push(t("抢占累计耗时 {v} s", { v: fmtNum(kv.preemption_seconds, 2) }));
+    }
+    if (kv.gpu_kv_bytes !== null && kv.gpu_kv_bytes !== undefined) {
+      parts.push(t("KV 显存 {v}", { v: fmtSize0(kv.gpu_kv_bytes) }));
+    }
+    if (cap === null || cap === undefined) parts.push(t("该模型未报告弹性 KV 容量"));
+    if (!parts.length) parts.push(t("KV 拒绝为引擎因 KV 池无空间拒绝请求的次数；抢占表示运行中请求的 KV 暂存到内存。"));
+    setText("#kv-foot", parts.join(" · "));
+  }
+
+  function renderEngineExperts(running, m, ens) {
+    const ex = m.experts || {};
+    const bar = $("#exp-tier-bar");
+    const legend = $("#exp-tier-legend");
+    const meta = $("#exp-tier-meta");
+    if (!running) {
+      ["#exp-ram", "#exp-ssd", "#exp-last", "#exp-pcie"].forEach((sel) => setText(sel, "—"));
+      if (bar) bar.innerHTML = "";
+      if (legend) legend.textContent = "—";
+      setText("#exp-tier-meta", "—");
+      setText("#exp-tier-foot", "引擎没在运行：专家分层、内存/SSD 占用与 PCIe 流量在启动后显示。");
+      return;
+    }
+    const keys = ["vram", "peer", "ram", "ssd"];
+    const lt = ex.lookup_total;
+    const lookups = ex.lookups || {};
+    const pct = ex.lookup_pct || {};
+    const mapPct = Array.isArray(ex.map_pct) && ex.map_pct.length === 4 ? ex.map_pct : null;
+    const mapCounts = Array.isArray(ex.map_counts) && ex.map_counts.length === 4 ? ex.map_counts : null;
+    const useLookups = lt !== null && lt !== undefined && lt > 0;
+    const useMap = !useLookups && !!mapPct;
+    if (bar && legend) {
+      if (useLookups || useMap) {
+        bar.innerHTML = "";
+        legend.innerHTML = "";
+        EXP_TIERS.forEach((tier, i) => {
+          const p = Number(useLookups ? (pct[keys[i]] || 0) : mapPct[i]) || 0;
+          if (p > 0) {
+            const seg = document.createElement("i");
+            seg.style.width = p + "%";
+            seg.style.background = expColor(tier.key);
+            bar.appendChild(seg);
+          }
+          const leg = document.createElement("span");
+          leg.className = "exp-leg";
+          const dot = document.createElement("i");
+          dot.style.background = expColor(tier.key);
+          leg.appendChild(dot);
+          const count = useLookups ? Number(lookups[keys[i]] || 0).toLocaleString() : (mapCounts ? Number(mapCounts[i] || 0).toLocaleString() : "");
+          leg.appendChild(document.createTextNode(`${t(tier.name)} ${fmtNum(p, 1)}%` + (count ? ` · ${count}` : "")));
+          legend.appendChild(leg);
+        });
+      } else {
+        bar.innerHTML = "";
+        legend.textContent = "—";
+      }
+    }
+    if (useLookups) {
+      setText("#exp-tier-meta", t("累计 {n} 次专家查询", { n: Number(lt).toLocaleString() }));
+    } else if (useMap) {
+      setText("#exp-tier-meta", t("专家驻留分布 · 采样 {s} / {t}", {
+        s: Number(ex.map_sampled || 0).toLocaleString(),
+        t: Number(ex.map_total || ex.map_sampled || 0).toLocaleString(),
+      }));
+    } else {
+      setText("#exp-tier-meta", t("等待引擎专家采样"));
+    }
+
+    const ram = ex.ram_experts_bytes, budget = ex.budget_bytes;
+    setText("#exp-ram", ram !== null && ram !== undefined ? fmtSize0(ram) : "—");
+    const sp = ex.spill_experts, sb = ex.spill_bytes;
+    if (sp !== null && sp !== undefined) {
+      setText("#exp-ssd", `${Number(sp).toLocaleString()} 个` + (sb !== null && sb !== undefined ? ` · ${fmtSize0(sb)}` : ""));
+    } else {
+      setText("#exp-ssd", "—");
+    }
+    const lr = ex.last_request || {};
+    const hit = lr.hit_pct, pcieP = lr.pcie_pct, ssdP = lr.ssd_pct;
+    setText("#exp-last", hit !== null && hit !== undefined ? `${fmtNum(hit, 0)}%` : "—");
+
+    const pcie = ex.pcie || [];
+    const withPcie = pcie.filter((g) => (g.rx_mb_s !== null && g.rx_mb_s !== undefined) || (g.tx_mb_s !== null && g.tx_mb_s !== undefined));
+    if (withPcie.length) {
+      const g = withPcie[0];
+      setText("#exp-pcie", `↓${fmtNum(g.rx_mb_s ?? 0, 1)} ↑${fmtNum(g.tx_mb_s ?? 0, 1)} MB/s`);
+    } else {
+      setText("#exp-pcie", "—");
+    }
+
+    const parts = [];
+    if (ex.expert_slots !== null && ex.expert_slots !== undefined && ex.expert_total !== null && ex.expert_total !== undefined) {
+      parts.push(t("显存专家槽 {s} / 总专家 {t}", {
+        s: Number(ex.expert_slots).toLocaleString(), t: Number(ex.expert_total).toLocaleString(),
+      }));
+    }
+    if (budget !== null && budget !== undefined) parts.push(t("内存预算 {v}", { v: fmtSize0(budget) }));
+    if (sp !== null && sp !== undefined) parts.push(t("SSD 溢出 {n} 个", { n: Number(sp).toLocaleString() }));
+    const detail = [];
+    if (hit !== null && hit !== undefined) detail.push(t("显存命中 {v}%", { v: fmtNum(hit, 1) }));
+    if (pcieP !== null && pcieP !== undefined) detail.push(t("PCIe 读取 {v}%", { v: fmtNum(pcieP, 1) }));
+    if (ssdP !== null && ssdP !== undefined) detail.push(t("SSD 回退 {v}%", { v: fmtNum(ssdP, 1) }));
+    if (detail.length) parts.push(t("最近请求：{d}", { d: detail.join(" · ") }));
+    pcie.forEach((g) => {
+      const seg = [];
+      if (g.rx_mb_s !== null && g.rx_mb_s !== undefined) seg.push(`↓${fmtNum(g.rx_mb_s, 1)}`);
+      if (g.tx_mb_s !== null && g.tx_mb_s !== undefined) seg.push(`↑${fmtNum(g.tx_mb_s, 1)}`);
+      const h2d = g.h2d_gbps !== null && g.h2d_gbps !== undefined ? ` · H2D ${fmtNum(g.h2d_gbps, 1)} GB/s` : "";
+      if (seg.length || h2d) parts.push(t("GPU {i}：{v} MB/s{h}", { i: g.index, v: seg.join(" / "), h: h2d }));
+    });
+    if (!parts.length) parts.push(t("等待引擎硬件采样（PCIe 流量来自 NVML，H2D 为启动时实测带宽）。"));
+    setText("#exp-tier-foot", parts.join(" · "));
+  }
+
+  function renderEngineLatency(running, m) {
+    const lat = m.latency || {};
+    if (!running) {
+      ["#lat-ttft", "#lat-ttft-p95", "#lat-queue-p95", "#lat-err"].forEach((sel) => setText(sel, "—"));
+      const chips = $("#lat-finish");
+      if (chips) chips.innerHTML = '<span class="hint">—</span>';
+      setText("#lat-meta", "—");
+      setText("#lat-foot", "引擎没在运行：TTFT、排队等待与完成原因在启动后显示。");
+      return;
+    }
+    setText("#lat-ttft", fmtSeconds(lat.ttft_last_s));
+    setText("#lat-ttft-p95", fmtSeconds(lat.ttft_p95_s));
+    setText("#lat-queue-p95", fmtSeconds(lat.queue_p95_s));
+    setText("#lat-err", lat.error_rate_pct !== null && lat.error_rate_pct !== undefined
+      ? `${fmtNum(lat.error_rate_pct, 1)}%` : "—");
+    const total = lat.finished_total;
+    if (lat.finish_source === "cumulative" && total !== null && total !== undefined) {
+      setText("#lat-meta", t("累计 {n} 次请求", { n: Number(total).toLocaleString() }));
+    } else if (lat.finish_source === "recent" && total) {
+      setText("#lat-meta", t("最近 {n} 次请求", { n: Number(total).toLocaleString() }));
+    } else if (lat.finish_source === "cumulative") {
+      setText("#lat-meta", t("还没有完成的请求"));
+    } else {
+      setText("#lat-meta", t("等待请求样本"));
+    }
+    const chips = $("#lat-finish");
+    if (chips) {
+      const counts = lat.finish_counts || {};
+      const order = ["stop", "length", "cancelled", "cancel", "disconnect", "error", "room"];
+      const keys = Object.keys(counts).filter((k) => counts[k] > 0)
+        .sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+      if (!keys.length) {
+        chips.innerHTML = '<span class="hint">—</span>';
+      } else {
+        chips.innerHTML = "";
+        const sum = keys.reduce((a, k) => a + (counts[k] || 0), 0) || 1;
+        keys.forEach((k) => {
+          const chip = document.createElement("span");
+          chip.className = "finish-chip" + (k === "error" || k === "room" ? " err"
+            : k === "length" ? " warn" : k === "stop" ? " ok" : "");
+          const pct = (counts[k] * 100) / sum;
+          const label = FINISH_LABELS[k] ? t(FINISH_LABELS[k]) : k;
+          chip.innerHTML = `${escapeHtml(label)} <b>${Number(counts[k]).toLocaleString()}</b><span>${fmtNum(pct, 1)}%</span>`;
+          chips.appendChild(chip);
+        });
+      }
+    }
+    const parts = [];
+    if (lat.ttft_p50_s !== null && lat.ttft_p50_s !== undefined) parts.push(t("TTFT P50 {v}", { v: fmtSeconds(lat.ttft_p50_s) }));
+    if (lat.ttft_avg_s !== null && lat.ttft_avg_s !== undefined) parts.push(t("TTFT 平均 {v}", { v: fmtSeconds(lat.ttft_avg_s) }));
+    if (lat.queue_avg_s !== null && lat.queue_avg_s !== undefined) parts.push(t("排队平均 {v}", { v: fmtSeconds(lat.queue_avg_s) }));
+    if (lat.queue_p50_s !== null && lat.queue_p50_s !== undefined) parts.push(t("排队 P50 {v}", { v: fmtSeconds(lat.queue_p50_s) }));
+    if (lat.queue_wait_now_s !== null && lat.queue_wait_now_s !== undefined) parts.push(t("当前排队最长 {v}", { v: fmtSeconds(lat.queue_wait_now_s) }));
+    if (lat.elapsed_last_s !== null && lat.elapsed_last_s !== undefined) parts.push(t("最近请求耗时 {v}", { v: fmtSeconds(lat.elapsed_last_s) }));
+    if (lat.length_rate_pct !== null && lat.length_rate_pct !== undefined) parts.push(t("截断率 {v}%", { v: fmtNum(lat.length_rate_pct, 1) }));
+    if (lat.ttft_source === "histogram") parts.push(t("TTFT/排队分位数来自引擎直方图"));
+    else if (lat.ttft_source === "recent") parts.push(t("分位数按最近请求估算"));
+    if (lat.finish_source === "recent") parts.push(t("完成原因按最近请求统计"));
+    if (!parts.length) parts.push(t("发一个请求后开始记录 TTFT、排队与完成原因。"));
+    setText("#lat-foot", parts.join(" · "));
   }
 
   function drawEnsSpark(values) {
@@ -1696,7 +2678,7 @@
     }
 
     const step = w / Math.max(values.length - 1, 1);
-    const pt = (v, i) => [i * step, h - 2 - Math.min(v / max, 1) * (h - 10)];
+    const pt = (v, i) => [i * step, h - 2 - Math.min(v / max, 1) * (h - 18)];
     ctx.beginPath();
     values.forEach((v, i) => {
       const [x, y] = pt(v, i);
@@ -1771,7 +2753,7 @@
       ctx.beginPath();
       s.values.forEach((v, i) => {
         const x = i * step;
-        const y = h - 2 - Math.min(v / max, 1) * (h - 10);
+        const y = h - 2 - Math.min(v / max, 1) * (h - 18);
         i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
       });
       ctx.strokeStyle = s.color;
@@ -1780,7 +2762,7 @@
       ctx.stroke();
       const last = s.values[s.values.length - 1];
       const lx = (s.values.length - 1) * step;
-      const ly = h - 2 - Math.min(last / max, 1) * (h - 10);
+      const ly = h - 2 - Math.min(last / max, 1) * (h - 18);
       ctx.beginPath();
       ctx.arc(lx, ly, 2.6, 0, Math.PI * 2);
       ctx.fillStyle = s.color;
@@ -1813,8 +2795,12 @@
     const okColor = cssVar("--ok", "#22c55e");
     const warnColor = cssVar("--warn", "#f59e0b");
 
-    drawLineChart($("#cpu-chart"), hwHistory.cpu, {
-      max: 100, unit: "%", color: accent, maxLabel: "100%",
+    let cpuFreqPeak = 1000;
+    hwHistory.cpufreq.forEach((v) => { if (v > cpuFreqPeak) cpuFreqPeak = v; });
+    cpuFreqPeak *= 1.15;
+    drawLineChart($("#cpu-chart"), hwHistory.cpufreq, {
+      max: cpuFreqPeak, unit: " MHz", color: accent,
+      maxLabel: Math.round(cpuFreqPeak) + " MHz",
     });
     drawLineChart($("#mem-chart"), hwHistory.mem, {
       max: 100, unit: "%", color: okColor, maxLabel: "100%",
@@ -1828,16 +2814,27 @@
       max: netPeak, unit: " MB/s", color: accent,
       maxLabel: `${netPeak.toFixed(1)} MB/s`,
     });
-    const loadSeries = gpus.map((g, i) => ({
+    const pw = (hw || {}).power || {};
+    const pwLimit = Number(pw.limit_w) || 0;
+    const pwMax = Math.max(...hwHistory.power, 0);
+    const pwTop = Math.max(pwLimit, pwMax * 1.15, 1);
+    drawLineChart($("#power-chart"), pw.available ? hwHistory.power : [], {
+      max: pwTop, unit: " W", color: warnColor,
+      maxLabel: `${pwTop.toFixed(0)} W`,
+    });
+    const clockSeries = gpus.map((g, i) => ({
       name: `GPU ${g.index ?? i}`, color: gpuChartColor(i),
-      values: gpuHistory(g.index ?? i).load,
+      values: gpuHistory(g.index ?? i).clock,
     }));
     const vramSeries = gpus.map((g, i) => ({
       name: `GPU ${g.index ?? i}`, color: gpuChartColor(i),
       values: gpuHistory(g.index ?? i).vram,
     }));
-    drawMultiLineChart($("#gpu-load-chart"), loadSeries, {
-      max: 100, unit: "%", maxLabel: "100%",
+    let clockPeak = 100;
+    clockSeries.forEach((s) => s.values.forEach((v) => { if (v > clockPeak) clockPeak = v; }));
+    clockPeak *= 1.15;
+    drawMultiLineChart($("#gpu-load-chart"), clockSeries, {
+      max: clockPeak, unit: " MHz", maxLabel: Math.round(clockPeak) + " MHz",
     });
     if (totalGiB > 0) {
       drawMultiLineChart($("#gpu-vram-chart"), vramSeries, {
@@ -1847,6 +2844,11 @@
     } else {
       drawMultiLineChart($("#gpu-vram-chart"), [], { max: 1, unit: " GiB", maxLabel: "—" });
     }
+    const pciePeak = Math.max(Math.max(...hwHistory.pcie, 0.5) * 1.15, 1);
+    drawLineChart($("#pcie-chart"), hwHistory.pcie, {
+      max: pciePeak, unit: " GB/s", color: accent,
+      maxLabel: pciePeak.toFixed(1) + " GB/s",
+    });
   }
 
   function renderMachine() {
@@ -2186,12 +3188,27 @@
   let engPollTimer = null;
 
   function engCmp(a, b) {
-    const pa = String(a || "0").split(".").map((x) => parseInt(x, 10) || 0);
-    const pb = String(b || "0").split(".").map((x) => parseInt(x, 10) || 0);
+    const parse = (s) => {
+      const m = String(s || "").match(/(\d+)\.(\d+)\.(\d+)(?:[-.]([0-9A-Za-z.]+))?/);
+      return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), m[4] || ""] : [0, 0, 0, ""];
+    };
+    const pa = parse(a);
+    const pb = parse(b);
     for (let i = 0; i < 3; i += 1) {
-      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+      if (pa[i] !== pb[i]) return pa[i] - pb[i];
     }
-    return 0;
+    const sa = pa[3];
+    const sb = pb[3];
+    if (sa === sb) return 0;
+    if (!sa) return -1;
+    if (!sb) return 1;
+    const la = (sa.match(/^[A-Za-z]+/) || [""])[0].toLowerCase();
+    const lb = (sb.match(/^[A-Za-z]+/) || [""])[0].toLowerCase();
+    if (la !== lb) return la < lb ? -1 : 1;
+    const na = parseInt((sa.match(/\d+/) || ["0"])[0], 10);
+    const nb = parseInt((sb.match(/\d+/) || ["0"])[0], 10);
+    if (na !== nb) return na - nb;
+    return sa < sb ? -1 : sa > sb ? 1 : 0;
   }
 
   async function loadEngines() {
@@ -2253,6 +3270,25 @@
       });
     });
 
+    const repoSel = $("#eng-repo");
+    const repoCustom = $("#eng-repo-custom");
+    const curRepo = d.repo || s.engine_repo || "";
+    const knownRepo = (d.repos || []).some((r) => r.repo === curRepo);
+    if (repoSel && !repoSel.options.length) {
+      (d.repos || []).forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.repo;
+        opt.textContent = r.label;
+        repoSel.appendChild(opt);
+      });
+      const customOpt = document.createElement("option");
+      customOpt.value = "custom";
+      customOpt.textContent = "自定义…";
+      repoSel.appendChild(customOpt);
+    }
+    if (repoSel) repoSel.value = knownRepo ? curRepo : "custom";
+    if (repoCustom && curRepo && !knownRepo && !repoCustom.value) repoCustom.value = curRepo;
+
     const mirror = $("#eng-mirror");
     if (mirror && !mirror.options.length) {
       (d.mirrors || []).forEach((m) => {
@@ -2270,15 +3306,14 @@
     const installedMax = list.reduce((acc, r) => (engCmp(r.version, acc) > 0 ? r.version : acc), "0");
     const newer = latest.version ? engCmp(latest.version, installedMax) > 0 : false;
     $("#eng-upd-at").textContent = upd.checked_at ? `上次检查 ${upd.checked_at}` : "—";
-    if (upd.error) {
-      $("#eng-upd-text").textContent = upd.error;
-    } else if (!latest.version) {
-      $("#eng-upd-text").textContent = "还没有检查过更新。";
+    const errNote = upd.error ? `（${upd.error}）` : "";
+    if (!latest.version) {
+      $("#eng-upd-text").textContent = upd.error || "还没有检查过更新。";
     } else if (newer) {
       $("#eng-upd-text").textContent =
-        `发现新版本 v${latest.version}（${(latest.published_at || "").slice(0, 10)}），当前最高 v${installedMax === "0" ? "未安装" : installedMax}。`;
+        `发现新版本 v${latest.version}（${(latest.published_at || "").slice(0, 10)}），当前最高 v${installedMax === "0" ? "未安装" : installedMax}。${errNote}`;
     } else {
-      $("#eng-upd-text").textContent = `已是最新版本 v${latest.version}。`;
+      $("#eng-upd-text").textContent = `已是最新版本 v${latest.version}。${errNote}`;
     }
     $("#eng-download").hidden = !newer;
     $("#eng-download").dataset.version = latest.version || "";
@@ -2447,7 +3482,10 @@
     });
     // 更新卡片里的选项改动即保存
     const saveEngSettings = async () => {
+      const choice = $("#eng-repo").value;
+      const repo = choice === "custom" ? $("#eng-repo-custom").value.trim() : choice;
       const settings = {
+        engine_repo: repo,
         engine_mirror: $("#eng-mirror").value,
         engine_auto_check: $("#eng-auto").value === "1",
         engine_include_prerelease: $("#eng-pre").value === "1",
@@ -2457,7 +3495,7 @@
       store.settings = res.settings;
       toast("已保存");
     };
-    ["#eng-mirror", "#eng-auto", "#eng-pre"].forEach((sel) => {
+    ["#eng-repo", "#eng-repo-custom", "#eng-mirror", "#eng-auto", "#eng-pre"].forEach((sel) => {
       on(sel, "change", saveEngSettings);
     });
     on("#eng-import", "click", async () => {
@@ -2629,6 +3667,43 @@
       const res = await api("/api/models/import", { path });
       toast(res.message || res.error, !res.ok);
       if (res.ok) { $("#md-path").value = ""; await loadModels(); await poll(); }
+    });
+    on("#md-wb-config", "click", async () => {
+      const model = store.settings.last_model || (store.models.find((r) => r.valid) || {}).path;
+      if (!model) { toast("请先选择一个 .basalt 模型", true); return; }
+      const res = await api("/api/workbuddy/configure", { model });
+      toast(res.message || res.error, !res.ok);
+      if (res.ok) $("#md-wb-state").textContent = `已写入 ${res.path}；重启 WorkBuddy 后生效`;
+    });
+    on("#md-wb-copy", "click", async () => {
+      const model = store.settings.last_model || (store.models.find((r) => r.valid) || {}).path;
+      if (!model) { toast("请先选择一个 .basalt 模型", true); return; }
+      const res = await api("/api/workbuddy/preview?model=" + encodeURIComponent(model));
+      if (!res.ok) { toast(res.error || "预览失败", true); return; }
+      const copied = await api("/api/clipboard", { text: JSON.stringify(res.entry, null, 2) });
+      toast(copied.ok ? "已复制 WorkBuddy 模型配置 JSON" : "复制失败，请手动复制");
+    });
+    on("#md-dsh-config", "click", async () => {
+      const model = store.settings.last_model || (store.models.find((r) => r.valid) || {}).path;
+      if (!model) { toast("请先选择一个 .basalt 模型", true); return; }
+      const res = await api("/api/harness/configure", { model });
+      toast(res.message || res.error, !res.ok);
+      if (res.ok) await loadHarnessStatus();
+    });
+    on("#md-dsh-copy", "click", async () => {
+      const model = store.settings.last_model || (store.models.find((r) => r.valid) || {}).path;
+      if (!model) { toast("请先选择一个 .basalt 模型", true); return; }
+      const res = await api("/api/harness/preview?model=" + encodeURIComponent(model));
+      if (!res.ok) { toast(res.error || "预览失败", true); return; }
+      const copied = await api("/api/clipboard", { text: res.yaml });
+      toast(copied.ok ? "已复制 DeepSeek Harness 配置 YAML" : "复制失败，请手动复制");
+    });
+    on("#md-preset-apply", "click", async () => {
+      if (!confirm("套用 RTX 4070 Ti Super 16 GB / 64 GB 内存的 Basalt-Ada 推荐参数？\n仅适用于该硬件配置，写入前会自动备份，重启引擎后生效。")) return;
+      const res = await api("/api/preset/apply", {});
+      toast(res.message || res.error, !res.ok);
+      if (res.ok) await poll();
+      else if (res.error && res.error.includes("未检测到")) await loadPresetEligibility();
     });
 
     // 运行
@@ -2859,7 +3934,8 @@
     setInterval(() => { if (!document.hidden) poll(); }, 1500);
     setInterval(() => { if (!document.hidden) pollLogs(); }, 1000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-    window.addEventListener("resize", () => { if (store.page === "monitor") renderExpertMap(); });
+    window.addEventListener("resize", () => { hideHwTip(); if (store.page === "monitor") renderExpertMap(); });
+    window.addEventListener("scroll", hideHwTip, true);
   }
 
   document.addEventListener("DOMContentLoaded", boot);
