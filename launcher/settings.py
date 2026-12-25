@@ -229,29 +229,10 @@ def load() -> dict:
                 _write_json(SETTINGS_FILE, merged)
             except OSError:
                 pass
-    # 引擎目录如果指向仓库里的某个版本，归一成仓库根：
-    # 界面显示 engines，内部按版本号解析最新引擎
-    try:
-        current = str(merged.get("engine_dir") or "").strip()
-        if current:
-            cur = Path(current).expanduser().resolve()
-            repos = [APP_DIR / "engines"]
-            custom = str(merged.get("engine_root") or "").strip()
-            if custom:
-                croot = Path(custom).expanduser()
-                if not croot.is_absolute():
-                    croot = APP_DIR / croot
-                repos.append(croot)
-            for repo in repos:
-                try:
-                    r = repo.resolve()
-                except OSError:
-                    continue
-                if cur != r and cur.is_relative_to(r):
-                    merged["engine_dir"] = str(r)
-                    break
-    except (OSError, ValueError):
-        pass
+    # engine_dir 保留用户的显式选择：指向具体版本目录就跑那个版本；
+    # 指向仓库根(或留空)则由 resolve_engine_dir 按版本号取最新。
+    # （旧逻辑会把仓库内版本目录归一成仓库根，导致「设为当前」在下一次
+    #   load 时被折回最新版本，切换永远不生效。）
 
     # 旧版本可能把默认仓库写成了绝对路径；清回空值，让它跟着启动器位置走
     stored_root = str(merged.get("engine_root") or "").strip()
