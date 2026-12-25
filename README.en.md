@@ -36,7 +36,7 @@ Compared with upstream v0.3.11, this fork adds the following customizations (ver
 
 ### Other
 
-- **i18n expanded to 840 entries** (Simplified Chinese / Traditional Chinese / English / Japanese)
+- **i18n expanded to 909 entries** (Simplified Chinese / Traditional Chinese / English / Japanese), covering all pages including engine/model/chat/monitor; round-trip switching between the four locales is stable (no freeze, no leftovers), and "follow system" really follows the OS locale
 - **Test suite**: 10 test scripts in the repo root + verify_source_cpu / verify_exe / selftest
 
 ## Why use it
@@ -89,7 +89,8 @@ This fork: the popular `.basalt` list moved to the **Models** page; the top card
 ### Engine management
 
 - **Repository**: defaults to `engines\` next to the launcher (created on first run); can point at another disk or NAS
-- **Version detection and switching**: finds `basalt-v*` inside the repository; a repository root or a specific version folder both work
+- **Version detection and switching**: finds `basalt-v*` inside the repository; a repository root or a specific version folder both work; after switching, **the selected version is what actually launches**, and the version shown in the UI matches the running engine (release suffixes like `-ada.N` included)
+- **Environment repair**: every engine row carries a "Repair environment" button (creates/validates the engine's own `.venv` from `uv.lock`, with live progress); switching to an engine that lacks `.venv` triggers the repair automatically
 - **Update checks**: queries GitHub directly, prereleases included
 - **Downloads**: domestic mirrors (ghproxy, ghfast, hub.gitmirror, gh-proxy), live progress, cancel at any time, sha256 verification, automatic extraction; failures never damage the current install
 - **Local zip install**: pick a zip, no manual extraction needed
@@ -211,7 +212,7 @@ Details:
 
 ## Languages and themes
 
-Simplified Chinese / Traditional Chinese / English / Japanese, switched under **Settings → Appearance → Language** and remembered; the default follows the OS locale. Themes: light / dark / system, with quick pickers at the bottom of the sidebar.
+Simplified Chinese / Traditional Chinese / English / Japanese, switched under **Settings → Appearance → Language** and remembered; the default follows the OS locale, and "follow system" always tracks the OS locale. Themes: light / dark / system, with quick pickers at the bottom of the sidebar. Switching is round-trip stable: translated nodes carry cycle guards and source-text memory, so switching back and forth never freezes or leaves leftovers.
 
 ![日本語](docs/overview-ja.png)
 
