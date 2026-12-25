@@ -814,9 +814,35 @@ class Handler(BaseHTTPRequestHandler):
             merged = dict(settings)
             merged["engine_dir"] = target
             settings = cfg.save(merged)
-            self._json({"ok": True, "message": f"已切换到引擎 v{message}",
+            # 切换到的引擎若还没有 .venv,自动开始环境修复(用户之后自行启动引擎)。
+            venv_msg = ""
+            venv_py = os.path.join(target, ".venv", "Scripts" if os.name == "nt" else "bin",
+                                   "python.exe" if os.name == "nt" else "python")
+            if not os.path.isfile(venv_py):
+                ok_fix, fix_msg = fixers.start("python", merged)
+                venv_msg = ";该引擎缺少 .venv,已自动开始环境修复" if ok_fix else (";环境修复未能启动:" + fix_msg)
+            self._json({"ok": True, "message": f"已切换到引擎 v{message}" + venv_msg,
                         "version": message, "settings": public_settings(settings),
                         "engines": engm.scan(settings)})
+            return
+
+        if path == "/api/engines/repair":
+            # A 独立入口:对指定引擎跑环境修复(建/校验 .venv)。
+            target = str(body.get("path") or "").strip()
+            if not target:
+                self._json({"ok": False, "error": "没有指定引擎路径"}, 400)
+                return
+            info = engm.probe(target, use_cache=False)
+            if not info["valid"]:
+                self._json({"ok": False, "error": info.get("error") or "不是一个可用的引擎目录"}, 400)
+                return
+            merged = dict(settings)
+            merged["engine_dir"] = target
+            ok_fix, fix_msg = fixers.start("python", merged)
+            if not ok_fix:
+                self._json({"ok": False, "error": fix_msg}, 409)
+                return
+            self._json({"ok": True, "message": "已开始修复 " + info["version"] + " 的环境(.venv)"})
             return
 
         if path == "/api/engines/unhide":

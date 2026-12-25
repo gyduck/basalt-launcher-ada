@@ -3256,6 +3256,7 @@
         <td>${tags}</td>
         <td class="right"><div class="row-actions">
           ${row.active ? "" : `<button class="mini" data-act="activate" data-path="${escapeHtml(row.path)}">设为当前</button>`}
+          <button class="mini" data-act="repair" data-path="${escapeHtml(row.path)}">修复环境</button>
           <button class="mini" data-act="reveal" data-path="${escapeHtml(row.path)}">打开目录</button>
           <button class="mini" data-act="remove" data-path="${escapeHtml(row.path)}">移除</button>
         </div></td>`;
@@ -3265,6 +3266,7 @@
       btn.addEventListener("click", async () => {
         const act = btn.dataset.act;
         if (act === "activate") { await activateEngine(btn.dataset.path); }
+        else if (act === "repair") { await repairEngine(btn.dataset.path, btn); }
         else if (act === "reveal") { await api("/api/engines/reveal", { path: btn.dataset.path }); }
         else if (act === "remove") { openRemoveDialog(btn.dataset.path); }
       });
@@ -3376,6 +3378,27 @@
     }
     toast(res.message || res.error, !res.ok);
     if (res.ok) { await poll(); await loadEngines(); }
+  }
+
+  async function repairEngine(path, btn) {
+    const res = await api("/api/engines/repair", { path });
+    if (!res.ok) { toast(res.error || "修复启动失败", true); return; }
+    toast(res.message || "已开始修复环境");
+    const label = btn ? btn.textContent : "";
+    if (btn) btn.disabled = true;
+    const t0 = Date.now();
+    let st = null;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2500));
+      try { st = await api("/api/fix/status"); } catch (e) { st = null; }
+      if (!st || !st.running) break;
+      if (btn) btn.textContent = "修复中 " + (st.progress || 0) + "%";
+      if (Date.now() - t0 > 1800000) break;
+    }
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    if (st && st.error) toast("环境修复失败:" + st.error, true);
+    else toast("环境修复完成");
+    await loadEngines();
   }
 
   function openRemoveDialog(path) {
