@@ -283,6 +283,7 @@
     }
     applyTheme();
     syncQuickControls();
+    if (window.I18N) window.I18N.apply();   // 兜底:轮询渲染可能产生未翻译/混合态节点,每轮补一次
     if (window.I18N) {
       // 只在「设置里的语言」发生变化时同步，避免每次轮询把用户刚切的语言顶回去
       const setting = (store.settings || {}).locale || "auto";

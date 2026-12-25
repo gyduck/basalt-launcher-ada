@@ -39,6 +39,7 @@
 
   /* 短标签（端口/上下文/已加载…）在长句里也要翻，用于运行时拼出来的文案 */
   let fragments = null;
+  let revFragments = [];   // [译文, 中文原文] 反推表:节点被回填成混合态时救回
 
   const sourceText = new WeakMap();   // 文本节点 -> 原始中文
   const lastWritten = new WeakMap();  // 文本节点 -> 我们上次写进去的译文
@@ -63,6 +64,7 @@
   }
 
   function resolve(setting) {
+    if (setting === "auto") return systemLocale();   // 「跟随系统」永远看系统,不受上次手动选择残留影响
     if (LOCALES.includes(setting)) return setting;
     const saved = savedLocale();
     if (LOCALES.includes(saved)) return saved;
@@ -78,6 +80,7 @@
 
   function buildFragments() {
     fragments = [];
+    revFragments = [];
     if (!dict) return;
     for (const [key, value] of Object.entries(dict)) {
       if (key.length > 14) continue;
@@ -85,8 +88,10 @@
       if (key === value) continue;
       if (/[\u4e00-\u9fff]/.test(key) === false) continue;
       fragments.push([key, value]);
+      if (value.length <= 14 && /[\u4e00-\u9fff]/.test(value) === false) revFragments.push([value, key]);
     }
     fragments.sort((a, b) => b[0].length - a[0].length);
+    revFragments.sort((a, b) => b[0].length - a[0].length);
   }
 
   function applyPatterns(text) {
@@ -107,7 +112,8 @@
       if (!hasDollar && !hasBrace) continue;
       if (key.includes("<") || key.includes(">")) continue;
       if (!/[\u4e00-\u9fff]/.test(key)) continue;
-      if (/[\u4e00-\u9fff]/.test(value)) continue;    // 译文里还有中文就没必要套
+      // 译文里还有中文就没必要套——但 ja/zh-TW 的译文本来就含汉字,只跳过 en
+      if (locale === "en" && /[\u4e00-\u9fff]/.test(value)) continue;
       const parts = key.split(/\$\{[^}]*\}|\{[A-Za-z_][\w.]*\}/);
       const literal = parts.join("");
       if (literal.trim().length < 4) continue;        // 固定文字太少容易误伤
@@ -145,8 +151,7 @@
     return out;
   }
 
-  function translate(text) {
-    if (!dict) return text;
+  function translateLine(text) {
     const key = text.trim();
     if (!key) return text;
     const hit = dict[key];
@@ -156,8 +161,30 @@
       return lead + hit + tail;
     }
     if (!/[\u4e00-\u9fff]/.test(text)) return text;
+    // 节点可能被回填成 fragment 混合态(新节点没有记录):先把译文反推回中文原文再查字典/模板
+    let rev = text;
+    for (const [v, k] of revFragments) { if (rev.includes(v)) rev = rev.split(v).join(k); }
+    if (rev !== text) {
+      const hit2 = dict[rev.trim()];
+      if (hit2) {
+        const lead = text.match(/^\s*/)[0];
+        const tail = text.match(/\s*$/)[0];
+        return lead + hit2 + tail;
+      }
+      const viaRev = applyTemplates(rev);
+      if (viaRev !== rev && !/[\u4e00-\u9fff]/.test(viaRev)) return viaRev;
+    }
     const viaTemplate = applyTemplates(text);
     return applyFragments(applyPatterns(viaTemplate));
+  }
+
+  function translate(text) {
+    if (!dict) return text;
+    // 整段多行文本节点(white-space:pre-line)按行拆开后逐行翻译,再拼回
+    if (text.indexOf("\n") >= 0) {
+      return text.split("\n").map((line) => translateLine(line)).join("\n");
+    }
+    return translateLine(text);
   }
 
   function translateNode(node) {
@@ -165,15 +192,18 @@
     if (!current || !current.trim()) return;
     const remembered = sourceText.get(node);
     const wrote = lastWritten.get(node);
-    // 没有记录 → 当前值就是原文；
-    // 有记录但当前值不是我们写的 → 说明 JS 改了内容，把当前值当新原文；
-    // 否则用记下来的原文（切回中文时靠它还原）。
-    let source;
-    if (remembered === undefined) source = current;
-    else if (wrote !== undefined && current !== wrote) source = current;
-    else source = remembered;
+    // 先重译当前值(救卡住的混合态/旧译文节点);当前值已是译文时再用 remembered
+    // (切回中文靠它还原);防振荡:重译又回到上次写过的值就说明在 S<->M 打转,保持现状。
+    let source = current;
+    let next = translate(current);
+    if (next === current && remembered !== undefined) {
+      const tR = translate(remembered);
+      if (tR !== current) { source = remembered; next = tR; }
+    }
+    if (next !== current && wrote !== undefined && current !== wrote && next === wrote) {
+      next = current;
+    }
     sourceText.set(node, source);
-    const next = translate(source);
     if (next !== current) {
       node.nodeValue = next;
       lastWritten.set(node, next);
@@ -265,9 +295,9 @@
       dict = null;
       document.documentElement.dataset.i18nError = String(e && e.message || e);
     }
+    locale = next;          // 先定 locale:buildTemplates 的译文中文跳过条件依赖它
     buildFragments();
     buildTemplates();
-    locale = next;
     document.documentElement.lang = next;
     document.documentElement.dataset.locale = next;
     if (persist) {
@@ -306,7 +336,18 @@
     delete document.documentElement.dataset.i18nPending;
   });
 
+  function __trace(text) {
+    const key = text.trim();
+    const hit = dict ? dict[key] : null;
+    let rev = text;
+    const revHits = [];
+    if (dict) for (const [v, k] of revFragments) { if (rev.includes(v)) { rev = rev.split(v).join(k); revHits.push([v, k]); } }
+    const revHit = dict && rev !== text ? dict[rev.trim()] : null;
+    return JSON.stringify({ dictNull: !dict, hit: hit ? hit.slice(0, 40) : null, revHits: revHits.slice(0, 4), rev: rev.slice(0, 50), revHit: revHit ? revHit.slice(0, 40) : null, fragCount: (fragments || []).length, revCount: (revFragments || []).length });
+  }
+
   window.I18N = {
+    __trace,
     LOCALES, NAMES, resolve, systemLocale, savedLocale,
     get locale() { return locale; },
     setLocale, t, apply: applyAll, normalize,
