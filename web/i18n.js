@@ -192,14 +192,19 @@
     if (!current || !current.trim()) return;
     const remembered = sourceText.get(node);
     const wrote = lastWritten.get(node);
-    // 先重译当前值(救卡住的混合态/旧译文节点);当前值已是译文时再用 remembered
-    // (切回中文靠它还原);防振荡:重译又回到上次写过的值就说明在 S<->M 打转,保持现状。
+    // 节点当前值正是上次写入的值:重译本不应产生新值;若产生了(fragment 译文
+    // 包含原文、每轮重译都在增长,如 模型名稱→模型名稱稱→…),保持现状,
+    // 只有 remembered 源能译出别的值(如切换语言)时才改写。否则观察者会无限循环。
     let source = current;
-    let next = translate(current);
-    if (next === current && remembered !== undefined) {
+    let next = current;
+    if (wrote === undefined || current !== wrote) {
+      next = translate(current);
+    }
+    if (next === current && remembered !== undefined && remembered !== current) {
       const tR = translate(remembered);
       if (tR !== current) { source = remembered; next = tR; }
     }
+    // 防振荡:重译又回到上次写过的值,说明在两个状态间打转,保持现状。
     if (next !== current && wrote !== undefined && current !== wrote && next === wrote) {
       next = current;
     }
