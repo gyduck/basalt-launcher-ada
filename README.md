@@ -49,9 +49,9 @@
 
 ## 下载安装
 
-最新版本：**[v0.3.11](https://github.com/Hjialiang/basalt-launcher/releases/latest)**
+最新版本：**[v0.3.11-ada](https://github.com/gyduck/basalt-launcher-ada/releases/latest)**（Basalt-Ada / RTX 40 系定制版）
 
-1. 下载 `BasaltLauncher-v0.3.11-windows-x64.zip`
+1. 下载 `BasaltLauncher-v0.3.11-ada-windows-x64.zip`（Release 附 `SHA256SUMS.txt` 可校验）
 2. 解压到任意可写目录（不要放 `C:\Program Files`，除非用管理员运行）
 3. 双击 `BasaltLauncher\BasaltLauncher.exe`
 
@@ -82,7 +82,9 @@ BasaltLauncher\
 
 ### 概览
 
-引擎与模型两栏并排：版本、pid、端口、运行时长、体积、上下文、KV、加载状态、文件路径。下方是解码/预填充速度、草稿命中率、显存与内存占用，以及热门 `.basalt` 榜单和引擎日志。
+引擎与模型两栏并排：版本、pid、端口、运行时长、体积、上下文、KV、加载状态、文件路径。下方是解码/预填充速度、草稿命中率、显存与内存占用与引擎日志。
+
+本 fork 改动：热门 `.basalt` 榜单移到「模型管理」页；概览顶部卡片并入指令集标签与显存 / 内存信息，本机卡片置于性能卡之下。
 
 ### 引擎管理
 
@@ -98,6 +100,12 @@ BasaltLauncher\
 ### 模型管理
 
 扫描模型目录里的 `.basalt`，也可以手动导入；列表里能设为当前模型、打开所在位置、移除。只登记路径，不联网下载。支持 v2 单文件与 v3 分卷：分卷请选择 `-01.basalt` 启动卷，启动器会校验其余分卷是否齐全；导入到模型目录时会把整个包的所有分卷一起复制。
+
+本 fork 在模型管理页新增：
+
+- **热门榜单**：热门 `.basalt` 模型榜单（从概览页移到这里），位于已导入模型卡片之上，可一键导入
+- **一键配置**：WorkBuddy / DeepSeek Harness 一键把本地模型提供商（basalt-local）写入配置，附配置预览与一键复制
+- **优化配置**：按本机硬件自动检测的推荐参数（如 RTX 4070 Ti SUPER 实测调优），一键套用
 
 ![模型管理](docs/models.png)
 
@@ -127,6 +135,10 @@ BasaltLauncher\
 CPU / 内存 / 磁盘 / 网络 / GPU 负载 / GPU 显存六项实时指标，每项都带折线图；多卡时每张卡各有独立的负载 / 显存行与曲线（主卡、副卡分色）。另有引擎侧指标和**专家图**——每格一个专家，蓝=显存、灰=内存、琥珀=SSD，亮的是最近 1 秒被用到的。
 
 网络吞吐、CPU 频率与磁盘读写速率来自启动器内置的 psutil；缺失时这几项显示「需要 psutil」，其余功能不受影响。
+
+本 fork 改动：新增**功耗卡**（GPU / CPU 当前与上限功耗、累计电量 kWh、峰值）、**温度卡**（CPU / GPU / 热点 / 显存四路独立读数，°C/°F 切换）、**PCIe 链路卡**（代数 / 宽度识别与带宽换算）、DDR 内存类型与额定 TDP、GPU 风扇停转识别，并追踪温度 / 功耗峰值。
+
+![监测](docs/monitor.png)
 
 ### 设置
 

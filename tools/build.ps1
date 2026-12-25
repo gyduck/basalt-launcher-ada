@@ -30,6 +30,7 @@ try {
         '--icon', 'web\icon.ico',
         '--version-file', $versionFile,
         '--add-data', 'web;web',
+        '--add-data', 'launcher/vendor;launcher/vendor',
         '--hidden-import', 'winreg',
         '--hidden-import', 'clr',
         '--hidden-import', 'webview.platforms.edgechromium',
