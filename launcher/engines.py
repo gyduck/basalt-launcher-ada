@@ -19,9 +19,24 @@ from . import settings as cfg
 
 ENGINE_REPO = "jesdga95/basalt"
 API_BASE = f"https://api.github.com/repos/{ENGINE_REPO}"
+REPOS = [
+    {"id": "upstream", "repo": "jesdga95/basalt", "label": "Basalt 官方（Blackwell）"},
+    {"id": "ada", "repo": "KurrynDev13/Basalt-Ada", "label": "Basalt-Ada（RTX 40 系 / sm_89）"},
+]
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 REGISTRY = cfg.DATA_DIR / "engines.json"
 UPDATE_FILE = cfg.DATA_DIR / "engine_update.json"
 DOWNLOAD_DIR = cfg.DATA_DIR / "downloads"
+
+
+def repo_of(settings: dict) -> str:
+    """更新源仓库：默认上游；可在 settings.json 或界面里改成任意 owner/repo。"""
+    raw = str((settings or {}).get("engine_repo") or ENGINE_REPO).strip()
+    return raw if _REPO_RE.fullmatch(raw) else ENGINE_REPO
+
+
+def valid_repo(text: str) -> bool:
+    return bool(_REPO_RE.fullmatch(str(text or "").strip()))
 
 # 国内可用的 GitHub 加速前缀；下载时拼在完整 URL 前面
 MIRRORS = [
@@ -33,6 +48,8 @@ MIRRORS = [
 ]
 
 _VERSION_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+# 完整版本号（可带发布后缀，如 0.10.0-ada.2）：用于显示与文件夹名解析
+_FULL_VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+(?:-(?!windows\b|linux\b|macos\b|win\b|mac\b|x64\b|arm64\b)[0-9A-Za-z][0-9A-Za-z.]*)?)")
 _CACHE: dict[str, dict] = {}
 STATE: dict = {
     "running": False, "phase": "", "version": "", "done": 0, "total": 0,
@@ -135,7 +152,17 @@ def probe(path: str | Path, use_cache: bool = True) -> dict:
         info["error"] = "缺少 bin\\basalt.exe"
         return info
     info["size_mb"] = round(_dir_size(p) / 2 ** 20)
-    version = _run_version(exe)
+    exe_version = _run_version(exe)
+    folder_version = ""
+    fm = _FULL_VERSION_RE.search(p.name)
+    if fm:
+        folder_version = fm.group(1)
+    # exe 内部版本通常只有 X.Y.Z；文件夹名来自官方 release 资产名，可能带发布后缀（如 -ada.2）。
+    # 两者都存在且互为前缀扩展时取更具体的一个，让界面显示完整发布版本号。
+    version = exe_version
+    if folder_version and folder_version != exe_version:
+        if folder_version.startswith(exe_version) or exe_version.startswith(folder_version):
+            version = folder_version if len(folder_version) > len(exe_version) else exe_version
     if not version:
         match = _VERSION_RE.search(p.name)
         version = match.group(1) + "." + match.group(2) + "." + match.group(3) if match else ""
@@ -268,7 +295,7 @@ def scan(settings: dict) -> list[dict]:
         info["active"] = str(Path(info["path"]).resolve()) == active
         info["newest"] = False
         out.append(info)
-    out.sort(key=lambda x: version_tuple(x.get("version")), reverse=True)
+    out.sort(key=lambda x: (version_tuple(x.get("version")), x.get("name", "")), reverse=True)
     if out:
         out[0]["newest"] = True
     return out
@@ -335,15 +362,33 @@ def _fetch_json(url: str, etag: str = "") -> tuple[int, dict, str]:
     if etag:
         headers["If-None-Match"] = etag
     req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8")), resp.headers.get("ETag", "")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 304:
-            return 304, {}, etag
-        return exc.code, {}, etag
-    except Exception:      # noqa: BLE001 -- 网络不可用 / 超时
-        return 0, {}, etag
+    last: Exception | None = None
+    for attempt in range(3):      # 瞬时网络/SSL 抖动(如证书链临时缺失)自动重试,最多 3 次
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8")), resp.headers.get("ETag", "")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 304:
+                return 304, {}, etag
+            return exc.code, {}, etag
+        except Exception as exc:  # noqa: BLE001 -- 网络不可用 / 超时
+            last = exc
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+    try:      # 诊断:3 次都失败才写日志,记录真实异常便于排查"网络不可用"
+        import traceback
+        dbg = cfg.LOG_DIR / "fetch_debug.log"
+        dbg.parent.mkdir(parents=True, exist_ok=True)
+        with dbg.open("a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + url + "\n")
+            fh.write("proxies=" + repr(urllib.request.getproxies()) + "\n")
+            fh.write("attempts=3 last_exception=" + repr(last) + "\n")
+            if last is not None:
+                fh.write(traceback.format_exception(type(last), last, last.__traceback__))
+            fh.write("---\n")
+    except Exception:      # noqa: BLE001
+        pass
+    return 0, {}, etag
 
 
 def cached_update() -> dict:
@@ -352,22 +397,29 @@ def cached_update() -> dict:
 
 
 def check_update(settings: dict, force: bool = False) -> dict:
+    repo = repo_of(settings)
+    api_base = f"https://api.github.com/repos/{repo}"
     cache = _read_json(UPDATE_FILE, {})
+    # 换源后旧缓存（含 ETag 与 latest）必须失效，否则会串到上一个仓库
+    if cache.get("repo") != repo:
+        cache = {}
     hours = float((settings or {}).get("engine_check_hours") or 6)
     fresh = time.time() - float(cache.get("checked_ts") or 0) < hours * 3600
     if not force and cache.get("latest") and fresh:
         return cache
 
     include_pre = bool((settings or {}).get("engine_include_prerelease"))
-    url = f"{API_BASE}/releases?per_page=20" if include_pre else f"{API_BASE}/releases/latest"
+    url = f"{api_base}/releases?per_page=20" if include_pre else f"{api_base}/releases/latest"
     status, data, etag = _fetch_json(url, cache.get("etag") or "")
 
     if status == 304:
+        cache["repo"] = repo
         cache["checked_ts"] = time.time()
         cache["checked_at"] = time.strftime("%Y-%m-%d %H:%M")
         _write_json(UPDATE_FILE, cache)
         return cache
     if status != 200:
+        cache["repo"] = repo
         cache["checked_ts"] = time.time()
         cache["checked_at"] = time.strftime("%Y-%m-%d %H:%M")
         cache["error"] = ("GitHub 接口限流，请稍后再试" if status == 403
@@ -398,6 +450,7 @@ def check_update(settings: dict, force: bool = False) -> dict:
 
     tag = release.get("tag_name") or ""
     cache = {
+        "repo": repo,
         "checked_ts": time.time(),
         "checked_at": time.strftime("%Y-%m-%d %H:%M"),
         "etag": etag or cache.get("etag") or "",
@@ -407,7 +460,7 @@ def check_update(settings: dict, force: bool = False) -> dict:
             "tag": tag,
             "published_at": release.get("published_at") or "",
             "prerelease": bool(release.get("prerelease")),
-            "html_url": release.get("html_url") or f"https://github.com/{ENGINE_REPO}/releases",
+            "html_url": release.get("html_url") or f"https://github.com/{repo}/releases",
             "notes": (release.get("body") or "")[:1200],
         },
         "assets": assets,
@@ -462,7 +515,7 @@ def _set_state(**kwargs) -> None:
 
 def _download_worker(settings: dict, version: str) -> None:
     try:
-        cache = check_update(settings)
+        cache = check_update(settings, force=True)
         if STATE.get("cancel"):
             raise RuntimeError("已取消")
         latest = cache.get("latest") or {}
@@ -508,7 +561,12 @@ def _download_worker(settings: dict, version: str) -> None:
         target.replace(final)
         target = final
         expected = (asset.get("digest") or "").replace("sha256:", "")
-        if expected and digest.hexdigest() != expected:
+        # 自定义更新源必须为 Release asset 提供 SHA-256 digest，否则拒绝安装
+        if not expected:
+            target.unlink(missing_ok=True)
+            _set_state(running=False, phase="error", error="发布包缺少 SHA-256 摘要，已拒绝安装")
+            return
+        if digest.hexdigest() != expected:
             target.unlink(missing_ok=True)
             _set_state(running=False, phase="error", error="下载校验失败（哈希不一致），已删除")
             return
@@ -583,7 +641,17 @@ def _install_zip(zip_path: Path, version: str, settings: dict) -> dict | None:
         base = entries[0] if len(entries) == 1 and entries[0].is_dir() else staging
         inner = probe(base, use_cache=False)
         if inner.get("valid"):
-            version = inner["version"]
+            # 保留 v0.10.0-ada.2 这类后缀，避免与上游同版本号撞名；
+            # probe() 现在会合并 exe 版本与文件夹名后缀，已含同后缀时不再重复拼接。
+            tag_suffix = re.sub(r"^v?\d+\.\d+\.\d+", "", str(version or ""))
+            base_ver = str(inner["version"] or "")
+            if base_ver and tag_suffix and not base_ver.endswith(tag_suffix):
+                version = base_ver + tag_suffix
+            else:
+                version = base_ver or str(version or "")
+                if version.startswith("v"):
+                    version = version[1:]
+            version = version or "unknown"
         target = root / f"basalt-v{version}-windows-{arch()}"
         suffix = 2
         while target.exists():
@@ -607,8 +675,8 @@ def import_zip(settings: dict, zip_path: str) -> tuple[bool, str, dict | None]:
     path = Path(zip_path)
     if not path.is_file():
         return False, "文件不存在", None
-    match = _VERSION_RE.search(path.name)
-    version = ".".join(match.groups()) if match else ""
+    match = _FULL_VERSION_RE.search(path.name)
+    version = match.group(1) if match else ""
     installed = _install_zip(path, version or "unknown", settings)
     if not installed:
         return False, "压缩包里没有找到可用的引擎", None

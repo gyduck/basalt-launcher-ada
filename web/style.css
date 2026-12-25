@@ -110,6 +110,17 @@ code,pre,.mono{font-family:"Cascadia Mono",Consolas,"SFMono-Regular",Menlo,monos
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .card-head>span:first-child{font-weight:600;font-size:13px}
 .card-head.mt{margin-top:16px}
+/* 卡片内二级标题：低于 .card-head 一级，用于「一键配置」中的 WorkBuddy / DeepSeek Harness */
+.sub-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin:18px 0 10px;padding:14px 0 0;border-top:1px solid var(--line-soft);
+  font-size:12.5px;font-weight:650;line-height:1.4;letter-spacing:.2px;color:var(--text);
+}
+.sub-head:first-of-type{margin-top:2px;padding-top:0;border-top:0}
+.sub-head>span:first-child{display:inline-flex;align-items:center;gap:7px}
+.sub-head>span:first-child::before{
+  content:"";width:3px;height:12px;border-radius:2px;background:var(--accent);flex:none;
+}
 .hint{font-size:11.5px;color:var(--muted)}
 .head-actions{display:flex;align-items:center;gap:8px}
 .note{margin:4px 0 12px;font-size:12px;color:var(--muted)}
@@ -122,6 +133,9 @@ code,pre,.mono{font-family:"Cascadia Mono",Consolas,"SFMono-Regular",Menlo,monos
 .hero-label{font-size:11px;color:var(--muted);letter-spacing:.6px;text-transform:uppercase}
 .hero-name{font-size:22px;font-weight:650;margin:6px 0 4px;display:flex;align-items:baseline;gap:8px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 纯文本 hero 标题（概览模型名 / 引擎管理当前引擎名）：块级自动换行，任意窗口宽度完整可见；
+   上方 flex 布局保留给带版本徽章（.ver-pill）的引擎标题 */
+#ov-model,#eng-cur-name{display:block;white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .ver-pill{font-size:11px;font-weight:500;color:var(--muted);background:var(--surface-3);border:1px solid var(--line-soft);
   border-radius:999px;padding:1px 8px;letter-spacing:0}
 .hero-meta{font-size:12.5px;color:var(--muted);line-height:1.7}
@@ -154,7 +168,7 @@ code,pre,.mono{font-family:"Cascadia Mono",Consolas,"SFMono-Regular",Menlo,monos
 .ov-gpu-role{display:inline-block;margin-right:5px;padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:10px;color:var(--muted)}
 .ov-gpu-item.main .ov-gpu-role{border-color:var(--accent);color:var(--accent)}
 .ov-gpu-mem{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.ov-gpu-bar{height:5px;margin-top:6px}
+.ov-gpu-bar{height:8px;margin-top:6px}
 .ov-gpu-item.second .ov-gpu-bar i{background:var(--seg-2)}
 .ov-gpu-stats{margin-top:4px;font-size:11px;color:var(--muted)}
 .hw-gpu-list{display:flex;flex-direction:column;gap:10px;margin-top:4px}
@@ -166,7 +180,7 @@ code,pre,.mono{font-family:"Cascadia Mono",Consolas,"SFMono-Regular",Menlo,monos
 .hw-gpu-dot{display:inline-block;flex:0 0 7px;width:7px;height:7px;border-radius:50%}
 .hw-gpu-val{font-size:18px;font-weight:650;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .hw-gpu-val i{font-style:normal;font-size:10px;font-weight:400;color:var(--muted)}
-.hw-gpu-item .bar{height:5px;margin-top:6px}
+.hw-gpu-item .bar{height:8px;margin-top:6px}
 .hw-gpu-sub{margin-top:4px;font-size:11px;line-height:1.5;color:var(--muted)}
 .hw-gpu-item.main .ov-gpu-role{border-color:var(--accent);color:var(--accent)}
 .hw-gpu-item.second .ov-gpu-role{border-color:var(--warn);color:var(--warn)}
@@ -390,6 +404,39 @@ input::placeholder{color:var(--muted-2)}
 .bar i.disk{background:var(--seg-ram)}
 .stats6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px 10px;margin:4px 0 2px}
 .spark.wide{width:100%;height:72px;display:block;margin-top:6px}
+/* 监测页：引擎加载进度 + KV / 延迟 / 专家分层三块新增卡片 */
+.ens-load{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.ens-load[hidden]{display:none}
+.ens-load .bar{flex:1;height:8px}
+.ens-load .bar i{background:var(--accent)}
+.ens-load .bar i.indeterminate{width:35% !important;animation:ensLoad 1.2s ease-in-out infinite}
+@keyframes ensLoad{0%{margin-left:0}50%{margin-left:65%}100%{margin-left:0}}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid2>*{min-width:0}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.stats4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 10px;margin:10px 0 2px}
+@media (max-width:720px){.stats4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kv-value{margin:2px 0 8px}
+.kv-value b{font-size:24px}
+.bar i.kv{background:var(--accent)}
+.bar i.kv.warn{background:var(--warn)}
+.bar i.kv.full{background:var(--fail)}
+.tier-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--line-soft);margin-top:2px}
+.tier-bar i{display:block;height:100%;transition:width .4s ease}
+.tier-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11.5px;color:var(--muted);margin-top:8px;min-height:18px}
+.tier-legend .exp-leg{display:inline-flex;align-items:center;gap:6px}
+.tier-legend .exp-leg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.tier-legend .exp-leg b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.finish-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;min-height:22px}
+.finish-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.6;
+  background:var(--surface-2);border:1px solid var(--line-soft);color:var(--muted)}
+.finish-chip b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.finish-chip.ok{border-color:var(--ok-line);color:var(--ok)}
+.finish-chip.ok b{color:var(--ok)}
+.finish-chip.warn{border-color:var(--warn-line);color:var(--warn)}
+.finish-chip.warn b{color:var(--warn)}
+.finish-chip.err{border-color:var(--fail-line);color:var(--fail)}
+.finish-chip.err b{color:var(--fail)}
 .ens-actions{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
 .ens-frame{width:100%;height:520px;border:1px solid var(--line-soft);border-radius:10px;margin-top:10px;background:var(--card)}
 .machine .kv b{font-variant-numeric:tabular-nums}
@@ -582,3 +629,89 @@ html[data-i18n-pending] body{visibility:hidden}
 .fix-head{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;font-weight:600}
 .fix-head b{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:var(--accent-strong)}
 .fix-status{font-size:11.5px;color:var(--muted)}
+
+/* 功耗 · 实时电量 */
+.power-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 10px}
+.power-box{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:0}
+.power-label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.power-box .meter-value{margin:4px 0 0}
+.power-box .meter-value b{font-size:28px}
+.power-box.kwh{background:var(--accent-soft);border-color:var(--accent-line)}
+.power-box.kwh .meter-value b{color:var(--accent)}
+.bar i.watt{background:linear-gradient(90deg,var(--ok),var(--warn) 70%,var(--fail))}
+@media (max-width:760px){.power-grid{grid-template-columns:1fr}}
+
+/* CPU 卡片：温度读数 + 指令集标签 */
+.cpu-sensors{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:2px 0 8px}
+.cpu-sensors .power-box{padding:8px 10px}
+.cpu-sensors .power-box .meter-value b{font-size:24px}
+.cpu-flags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px}
+.cpu-flags:empty{display:none}
+.isa-tag{display:inline-flex;align-items:center;font-size:11px;line-height:1;padding:4px 8px;border-radius:999px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--muted);
+  font-family:"Cascadia Mono",Consolas,monospace;letter-spacing:.02em;cursor:default}
+.isa-tag.on{color:var(--ok);border-color:var(--ok);background:transparent}
+.isa-tag.on.req{box-shadow:0 0 0 1px var(--ok) inset}
+.isa-tag.off{color:var(--muted);opacity:.55}
+#hw-cpu-foot{white-space:pre-line}
+
+/* ---- 监测页：一行四列（CPU / 温度 / 内存 / 磁盘；网络 / GPU 负载 / GPU 显存 / PCIe） ---- */
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.grid4>*{min-width:0}
+@media (max-width:1280px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.grid4{grid-template-columns:1fr}}
+
+/* 温度卡片（从 CPU 卡片拆出的 CPU 温度 + GPU 温度 / 热点 / 显存） */
+.temp-card .temp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:2px 0 4px}
+.temp-card .power-box{padding:8px 10px}
+.temp-card .power-box .meter-value{margin:4px 0 0}
+.temp-card .power-box .meter-value b{font-size:24px;white-space:nowrap}
+#hw-temp-foot{white-space:pre-line;margin-top:6px}
+
+/* PCIe 链路卡片 */
+.pcie-card .hw-gpu-val{font-size:18px}
+#hw-pcie-foot{white-space:pre-line;margin-top:10px}
+
+/* 监测页：说明文字默认收起，鼠标悬停卡片/图表时显示浮层 */
+#page-monitor .card.meter.has-tip > .meter-foot{display:none}
+.hw-tip-pop{position:fixed;z-index:90;left:0;top:0;max-width:min(420px,calc(100vw - 16px));padding:10px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text-2);
+  font-size:12px;line-height:1.7;white-space:pre-line;box-shadow:var(--shadow-strong);
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s}
+.hw-tip-pop.show{opacity:1;visibility:visible}
+
+/* 监测页：CPU 核心温度/封装功耗缺条件时的就地操作（管理员提权重启 / PawnIO 驱动） */
+.hw-fix{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.hw-fix[hidden]{display:none}
+.hw-fix .btn{flex:none}
+.hw-fix .hw-fix-tip{font-size:11.5px;line-height:1.5;color:var(--muted)}
+.hw-fix .btn[disabled]{opacity:.6;cursor:default}
+
+/* 概览页：指令集/显存/内存并入顶部卡片最右列（与引擎、模型列同样的竖线隔开） */
+.hero-res .card-head{margin-bottom:8px}
+.hero-res .card-head.mt{margin-top:12px}
+.hero-res .gpu-list{margin-top:10px}
+.ov-cpu-flags{margin:0}
+.ov-cpu-flags:empty{display:none}
+
+/* 带折线图的卡片:纵向 flex,图表固定 64px 高并沉到卡片底部;
+   图表与上方内容之间保证 12px 间距(:has 定位图表的前一个兄弟元素) */
+.card.meter:has(>.spark.chart){display:flex;flex-direction:column}
+.card.meter:has(>.spark.chart)>.spark.chart{margin-top:auto;flex:0 0 64px;height:64px}
+.card.meter:has(>.spark.chart)>:nth-last-child(2){margin-bottom:12px}
+/* 功耗卡的图表前是隐藏的 hw-fix 占位,间距直接给脚注 */
+#hw-power-card>.spark.chart{margin-top:12px}
+#hw-power-card>.power-grid{margin-bottom:12px}
+
+/* 引擎卡(宽折线图)与概览解码速度卡:与监测页卡片同规格——图表沉底、固定大小、与上方内容留 12px */
+.card:has(>.spark.wide){display:flex;flex-direction:column}
+.card:has(>.spark.wide)>.spark.wide{margin-top:auto;flex:0 0 72px;height:72px}
+.card:has(>.spark.wide)>:nth-last-child(2){margin-bottom:12px}
+.card.stat:has(>.spark){display:flex;flex-direction:column}
+.card.stat:has(>.spark)>.spark{margin-top:auto;flex:0 0 56px;height:56px}
+.card.stat:has(>.spark)>:nth-last-child(2){margin-bottom:12px}
+
+/* 单卡 GPU/显存/PCIe:hw-gpu-list 的 margin-top:4px 与 gap:10px 在卡内补偿,
+   使大数字与进度条的位置同 CPU/内存等直接卡片完全一致 */
+.hw-gpu-list>.meter-value{margin-top:4px;margin-bottom:0}
+.hw-gpu-list>.meter-value+.bar{margin-top:-2px}

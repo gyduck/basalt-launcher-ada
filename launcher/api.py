@@ -31,6 +31,9 @@ from . import settings as cfg
 from . import telemetry
 from . import auth as login
 from . import autostart
+from . import elevate
+from . import workbuddy as wb
+from . import harness as harn
 
 HEARTBEAT = {"t": time.time(), "seen": False}
 QUIT = threading.Event()
@@ -94,7 +97,7 @@ def machine_info() -> dict:
 
 
 def engine_version(settings: dict) -> str:
-    """basalt.exe --version 的版本号（缓存 60 秒）。"""
+    """活动引擎版本号（与引擎列表一致，含发布后缀；缓存 60 秒）。"""
     now = time.time()
     version = ""
     exe = cfg.engine_bin(settings)
@@ -104,14 +107,19 @@ def engine_version(settings: dict) -> str:
         key = ""
     if _VERSION_CACHE["value"] and _VERSION_CACHE.get("key") == key and now - _VERSION_CACHE["t"] < 60:
         return _VERSION_CACHE["value"]
-    if exe.exists():
+    try:
+        version = str(engm.active_engine(settings).get("version") or "")
+    except Exception:      # noqa: BLE001
+        version = ""
+    if not version and exe.exists():
         try:
             proc = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=10,
                                   creationflags=0x08000000 if os.name == "nt" else 0)
             raw = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()
             if raw:
-                version = raw[0].strip().lstrip("v")
+                m = re.search(r"(\d+\.\d+\.\d+)", raw[0])
+                version = m.group(1) if m else raw[0].strip().lstrip("v")
         except Exception:      # noqa: BLE001
             version = ""
     _VERSION_CACHE.update({"t": now, "value": version, "key": key})
@@ -439,6 +447,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "models": mod.scan(settings),
                         "settings": public_settings(settings)})
             return
+        if path == "/api/workbuddy/preview":
+            model = (query.get("model") or [settings.get("last_model") or ""])[0]
+            ok, err, info = wb.preview(settings, model)
+            self._json({"ok": ok, "error": err, **info}, 200 if ok else 400)
+            return
+        if path == "/api/harness/status":
+            self._json(harn.status())
+            return
+        if path == "/api/elevate/pawnio/status":
+            self._json(elevate.pawnio_status())
+            return
+        if path == "/api/harness/preview":
+            model = (query.get("model") or [settings.get("last_model") or ""])[0]
+            ok, err, info = harn.preview(settings, model)
+            self._json({"ok": ok, "error": err, **info}, 200 if ok else 400)
+            return
         if path == "/api/window":
             ok, info = winmod.native_available()
             self._json({"ok": True, "available": ok, "webview2": info,
@@ -451,6 +475,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({
                 "ok": True,
                 "root": str(engm.repo_root(settings)),
+                "repos": engm.REPOS,
+                "repo": engm.repo_of(settings),
                 "mirrors": engm.MIRRORS,
                 "engines": engm.scan(settings),
                 "active": engm.active_engine(settings),
@@ -485,6 +511,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/hw":
             self._json({"ok": True, **telemetry.snapshot()})
+            return
+        if path == "/api/preset/eligible":
+            self._json({"ok": True, **wb.preset_eligibility(telemetry.snapshot())})
             return
         if path == "/api/hot-models":
             token = str(settings.get("modelscope_token") or "")
@@ -739,6 +768,32 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "文件不存在"}, 404)
             return
 
+        if path == "/api/workbuddy/configure":
+            model = str(body.get("model") or settings.get("last_model") or "").strip()
+            ok, message, info = wb.configure(settings, model)
+            self._json({"ok": ok, "message": message, "error": "" if ok else message,
+                        **info}, 200 if ok else 400)
+            return
+
+        if path == "/api/harness/configure":
+            model = str(body.get("model") or settings.get("last_model") or "").strip()
+            ok, message, info = harn.configure(settings, model)
+            self._json({"ok": ok, "message": message, "error": "" if ok else message,
+                        **info}, 200 if ok else 400)
+            return
+
+        if path == "/api/preset/apply":
+            elig = wb.preset_eligibility(telemetry.snapshot())
+            if not elig["eligible"]:
+                self._json({"ok": False, "error": "未检测到 4070 Ti Super 16 GB / 64 GB 内存 / 12600KF 配置，不能套用该推荐参数",
+                            "reason": elig["reason"]}, 403)
+                return
+            ok, message, info = wb.apply_preset(settings)
+            self._json({"ok": ok, "message": message, "error": "" if ok else message,
+                        "settings": public_settings(info.get("settings") or settings),
+                        "backup": info.get("backup", "")}, 200 if ok else 400)
+            return
+
         if path == "/api/engines/check":
             force = bool(body.get("force"))
             self._json({"ok": True, "update": engm.check_update(settings, force=force)})
@@ -944,6 +999,12 @@ class Handler(BaseHTTPRequestHandler):
             merged = dict(settings)
             merged.update({k: v for k, v in incoming.items()
                            if k in cfg.DEFAULTS and k not in ("auth_pass",)})
+            repo = str(merged.get("engine_repo") or "").strip()
+            if repo and not engm.valid_repo(repo):
+                self._json({"ok": False,
+                            "error": "更新源格式应为 owner/repo，仅允许字母、数字、点、下划线和连字符"}, 400)
+                return
+            merged["engine_repo"] = repo or engm.ENGINE_REPO
             new_password = str(body.get("password") or "")
             if new_password:
                 if not new_password.isascii():
@@ -998,6 +1059,37 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:      # noqa: BLE001
                 ok, err = False, str(exc)[:200]
             self._json({"ok": ok, "error": "" if ok else (err or "写入剪贴板失败")})
+            return
+
+        if path == "/api/elevate":
+            # 弹 UAC 并以管理员身份重启：成功后当前（普通权限）实例稍后退出，
+            # 让带 --elevated-restart --takeover <pid> 的新实例接管界面服务。
+            try:
+                port = int(self.server.server_address[1])
+            except (AttributeError, IndexError, TypeError, ValueError):
+                port = int((_SERVER.server_address[1] if _SERVER else settings.get("ui_port")) or 8799)
+            ok, message, info = elevate.restart_as_admin(port)
+            self._json({"ok": ok, "message": message, "error": "" if ok else message, **info},
+                       200 if ok else 400)
+            if ok:
+                threading.Thread(
+                    target=lambda: (time.sleep(0.8), os._exit(0)), daemon=True
+                ).start()
+            return
+
+        if path == "/api/elevate/pawnio":
+            ok, url, err = elevate.open_pawnio()
+            self._json({"ok": ok, "url": url, "error": err}, 200 if ok else 500)
+            return
+
+        if path == "/api/elevate/pawnio/install":
+            # 只允许本机界面触发驱动安装（会弹 UAC 并写入 %ProgramFiles%\PawnIO）
+            if self._remote():
+                self._json({"ok": False, "error": "仅本机界面可安装 PawnIO 驱动"}, 403)
+                return
+            ok, message, info = elevate.install_pawnio()
+            self._json({"ok": ok, "message": message, "error": "" if ok else message, **info},
+                       200 if ok else 400)
             return
 
         if path == "/api/shutdown":

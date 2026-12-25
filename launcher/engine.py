@@ -84,6 +84,8 @@ class EngineManager:
         self._samples: deque = deque(maxlen=120)      # (t, decode_tok_s)
         self._external_checked = 0.0
         self._external_info: dict | None = None
+        self._settings_snapshot: dict | None = None   # 引擎加载后自动同步 DSH 配置用
+        self._harness_synced = False
 
     # ---------- 日志 ----------
     def _append(self, text: str, kind: str = "out") -> None:
@@ -215,6 +217,8 @@ class EngineManager:
             self.error = ""
             self.model_path = str(model)
             self.model_name = model.stem
+            self._settings_snapshot = dict(settings)
+            self._harness_synced = False
             self.port = port
             self.host = "0.0.0.0" if settings.get("lan") else "127.0.0.1"
             self.api_key = str(settings.get("api_key") or "")
@@ -284,7 +288,9 @@ class EngineManager:
                 if self.phase in ("starting", "idle"):
                     self.phase = "ready"
             if "weights" in low and "loaded" in low:
-                self.phase = "loaded"
+                if self.phase != "loaded":
+                    self.phase = "loaded"
+                    self._maybe_sync_harness()
             if "[server] error" in low:
                 self.phase = "error"
                 self.error = line.split("error:", 1)[-1].strip()
@@ -298,6 +304,36 @@ class EngineManager:
                     self._samples.append((time.time(), float(token.rstrip("t/s"))))
                 except (ValueError, IndexError):
                     pass
+
+    def _maybe_sync_harness(self) -> None:
+        """引擎加载完成后,把当前上下文等设置自动同步到 DeepSeek Harness 补丁。
+
+        仅在用户已做过一键配置(basalt-local 提供商已存在)时更新其 contextWindow,
+        不擅自新增条目;在后台线程执行,不阻塞日志读取。
+        """
+        if self._harness_synced:
+            return
+        self._harness_synced = True
+        settings = self._settings_snapshot
+        model = self.model_path
+        if not settings or not model:
+            return
+
+        def _run() -> None:
+            try:
+                from . import harness as harn
+                target = Path(harn.config_path())
+                text = harn._read_patch(target) if target.is_file() else ""
+                if not harn.has_provider(text):
+                    return
+                ok, msg, _info = harn.configure(settings, model)
+                self._append("[harness] 上下文设置已自动同步到 DeepSeek Harness" if ok
+                             else f"[harness] 自动同步未生效：{msg}",
+                             "info" if ok else "warn")
+            except Exception as exc:      # noqa: BLE001
+                self._append(f"[harness] 自动同步失败：{exc}", "warn")
+
+        threading.Thread(target=_run, daemon=True).start()
 
     def stop(self, settings: dict | None = None, wait: float = 20.0) -> tuple[bool, str]:
         with self.lock:

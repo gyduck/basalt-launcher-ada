@@ -29,6 +29,7 @@ DEFAULTS = {
     "window_close_action": "ask",
     "window_geometry": {},
     "engine_root": "",
+    "engine_repo": "jesdga95/basalt",
     "engine_auto_check": True,
     "engine_check_hours": 6,
     "engine_include_prerelease": False,
