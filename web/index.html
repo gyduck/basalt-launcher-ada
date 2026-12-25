@@ -6,7 +6,11 @@
 (function () {
   try {
     var loc = localStorage.getItem("basalt.locale") || "";
-    if (loc && loc !== "zh-CN") document.documentElement.dataset.i18nPending = "1";
+    if (loc && loc !== "zh-CN") {
+      document.documentElement.dataset.i18nPending = "1";
+      /* 保险:i18n 若卡住,3.5 秒后也先显示正文,避免整页白屏 */
+      setTimeout(function () { delete document.documentElement.dataset.i18nPending; }, 3500);
+    }
     var mode = localStorage.getItem("basalt.theme") || "auto";
     var dark = mode === "dark" || (mode === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
