@@ -196,9 +196,15 @@
     // 包含原文、每轮重译都在增长,如 模型名稱→模型名稱稱→…),保持现状,
     // 只有 remembered 源能译出别的值(如切换语言)时才改写。否则观察者会无限循环。
     let source = current;
-    let next = current;
+    let next;
     if (wrote === undefined || current !== wrote) {
       next = translate(current);
+    } else {
+      // current===wrote:节点正是上次写入的值。切换语言后重译可能合法地
+      // 译出不同值;仅当「译文包含原文且更长」(fragment 译文包含原文的
+      // 增长循环,如 模型名稱→模型名稱稱)才保持现状。
+      const t = translate(current);
+      next = (t !== current && t.includes(current) && t.length > current.length) ? current : t;
     }
     if (next === current && remembered !== undefined && remembered !== current) {
       const tR = translate(remembered);
@@ -208,7 +214,11 @@
     if (next !== current && wrote !== undefined && current !== wrote && next === wrote) {
       next = current;
     }
-    sourceText.set(node, source);
+    // 记住源文:current===wrote(当前值正是我们写的译文)且本轮没发生还原时,
+    // 不要用译文覆盖 remembered——否则真源文被译文污染,切回中文就无法还原。
+    if (wrote === undefined || current !== wrote || source !== current) {
+      sourceText.set(node, source);
+    }
     if (next !== current) {
       node.nodeValue = next;
       lastWritten.set(node, next);
