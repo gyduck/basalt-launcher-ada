@@ -42,6 +42,7 @@
   let revFragments = [];   // [译文, 中文原文] 反推表:节点被回填成混合态时救回
 
   const sourceText = new WeakMap();   // 文本节点 -> 原始中文
+  const nodeHist = new WeakMap();     // 文本节点 -> 最近几个值,破 A<->B 来回振荡
   const lastWritten = new WeakMap();  // 文本节点 -> 我们上次写进去的译文
   const sourceAttr = new WeakMap();   // 元素 -> {attr: 原始值}
 
@@ -220,6 +221,18 @@
       sourceText.set(node, source);
     }
     if (next !== current) {
+      // 循环防护:新值出现在该节点最近几个值里 → A<->B 来回翻,保持现状
+      const hist = nodeHist.get(node) || [];
+      hist.push(current);
+      if (hist.length > 3) hist.splice(0, hist.length - 3);
+      if (hist.includes(next)) next = current;
+      nodeHist.set(node, hist);
+      if (window.__flips !== undefined) {
+        window.__flips++;
+        if (window.__flips <= 25) console.log("[i18n] flip#" + window.__flips + " [" + current.slice(0, 22) + "] -> [" + next.slice(0, 22) + "]");
+      }
+    }
+    if (next !== current) {
       node.nodeValue = next;
       lastWritten.set(node, next);
     } else {
@@ -339,15 +352,20 @@
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
+    window.__flips = 0;
+    console.log("[i18n] dcl begin");
     const saved = savedLocale();
     let initial = resolve(saved);
     if (!LOCALES.includes(saved)) {
       const fromServer = await serverLocale();
       if (fromServer) initial = resolve(fromServer);
     }
+    console.log("[i18n] initial=" + initial);
     await setLocale(initial, { persist: false });
+    console.log("[i18n] setLocale done");
     startObserver();
     applyAll();
+    console.log("[i18n] applyAll+startObserver done");
     delete document.documentElement.dataset.i18nPending;
   });
 
