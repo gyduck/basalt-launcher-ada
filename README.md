@@ -178,17 +178,19 @@ WebView2 内置窗口 → Edge 应用窗口 → 默认浏览器
 
 ## 引擎与 Python 依赖
 
-引擎仓库的典型结构：
+引擎仓库的典型结构（本 fork 默认源为 KurrynDev13/Basalt-Ada，即可切回官方 jesdga95/basalt）：
 
 ```
 engines\
-└─ basalt-v0.7.3-windows-x64\
-   ├─ bin\basalt.exe
-   ├─ serve\
-   └─ requirements.txt
+└─ basalt-v0.11.0-ada.1-windows-x64\
+   ├─ bin\basalt.exe      引擎主体
+   ├─ serve\              serve 程序
+   ├─ pyproject.toml       依赖声明
+   ├─ uv.lock              版本锁定（0.8.0 起严格校验）
+   └─ .venv\              引擎专属虚拟环境（一键修复创建）
 ```
 
-- 已验证引擎版本：0.7.1 / 0.7.3 / 0.8.0 / 0.10.0 / 0.11.0
+- 已验证引擎版本：0.7.1 / 0.7.3 / 0.8.0 / 0.10.0 / 0.11.0；Basalt-Ada：0.10.0-ada.2 / 0.11.0-ada.1
 - 引擎需要 Python 3.12–3.14，依赖：`numpy / jinja2 / pyyaml / regex / tqdm / pillow / pypdf / psutil`；引擎 0.8.0 起会按自带的 `uv.lock` 严格校验版本，启动器的一键修复会在引擎目录建 `.venv` 并安装锁定版本
 - 引擎还要 CUDA 13 运行库与 cuBLAS（`cublas64_13.dll`、`cublasLt64_13.dll`）；缺了会以 `-1073741515` 退出
 - 启动器 exe 自带 psutil：监测页的网卡吞吐、CPU 频率、磁盘读写速率与引擎进程内存估算依赖它；缺失时这些项显示「需要 psutil」，不影响启动与推理
@@ -248,7 +250,7 @@ python -m launcher.main                # 或 .\run.ps1 / start.bat
 ```powershell
 python -m pip install pyinstaller pywebview psutil
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Package
-# 产物：dist\BasaltLauncher-v<版本>-windows-x64.zip（约 13.8 MB）
+# 产物：dist\BasaltLauncher-v<版本>-windows-x64.zip（约 17.5 MB）
 ```
 
 只构建 exe：`tools\build.ps1`。发布到本机工作区（调试用）：`tools\deploy.ps1 -Exe`。
@@ -273,26 +275,37 @@ gh attestation verify BasaltLauncher-v<版本>-windows-x64.zip --repo Hjialiang/
 
 ```
 app.py                 入口
+run.ps1 / start.bat    启动脚本（run.ps1 -NoWindow 只起服务）
+requirements.txt       Python 依赖
 launcher/
   main.py              服务 + 单实例 + 心跳看门狗 + 窗口调度
   window.py            窗口层（WebView2 / Edge / 浏览器回退）
+  tray.py              系统托盘图标与窗口关闭提示
+  autostart.py         Windows 开机自启（HKCU Run，免管理员）
   api.py               HTTP 路由、静态页面、登录闸门
   auth.py              密码散列、会话、失败锁定
   engine.py            引擎进程、配置生成、日志、状态
   engines.py           引擎仓库、版本扫描、下载安装
+  elevate.py           UAC 提权重启 + 内置 PawnIO 驱动安装
   fixers.py            一键修复 Python / CUDA
   models.py            .basalt 扫描与校验
+  packinfo.py          .basalt 打包文件读取（v2 单文件 / v3 分卷）
   planner.py           占用预估（显存/内存/硬盘）
+  recommend.py         按模型 + 显卡的启动参数建议（实测调优）
   telemetry.py         CPU/内存/磁盘/GPU/引擎指标
   probe.py             启动器自检
   settings.py          设置与路径
   hub.py               热门模型榜单
   net.py               局域网地址与防火墙
   pyenv.py             找可用的 Python
+  workbuddy.py         WorkBuddy 一键配置
+  harness.py           DeepSeek Harness 一键配置
+  vendor/              内置传感器依赖（LibreHardwareMonitor DLL + PawnIO 安装程序）
 web/                   index.html app.js style.css 及 i18n、图标
 tools/                 build.ps1 package.ps1 deploy.ps1 regression.py 等
 packaging/winget/      winget 清单
 docs/                  截图
+test_*.py / verify_*.py / selftest.py   测试与校验脚本（10 个测试 + 源码/exe 验证）
 ```
 
 ## 开发与回归

@@ -178,17 +178,19 @@ Clicking the X of the WebView2 window follows the close behaviour: ask every tim
 
 ## Engine and Python dependencies
 
-Typical engine repository layout:
+Typical engine repository layout (this fork defaults to KurrynDev13/Basalt-Ada; switchable back to official jesdga95/basalt):
 
 ```
 engines\
-└─ basalt-v0.7.3-windows-x64\
-   ├─ bin\basalt.exe
-   ├─ serve\
-   └─ requirements.txt
+└─ basalt-v0.11.0-ada.1-windows-x64\
+   ├─ bin\basalt.exe      the engine binary
+   ├─ serve\              the serve program
+   ├─ pyproject.toml       dependency declaration
+   ├─ uv.lock              version lock (strictly verified since 0.8.0)
+   └─ .venv\              the engine's own venv (built by one-click repair)
 ```
 
-- Verified engine versions: 0.7.1 / 0.7.3 / 0.8.0 / 0.10.0 / 0.11.0
+- Verified engine versions: 0.7.1 / 0.7.3 / 0.8.0 / 0.10.0 / 0.11.0; Basalt-Ada: 0.10.0-ada.2 / 0.11.0-ada.1
 - The engine needs Python 3.12–3.14 with `numpy / jinja2 / pyyaml / regex / tqdm / pillow / pypdf / psutil`; since engine 0.8.0 it verifies versions against its bundled `uv.lock`, and the launcher's one-click repair builds the engine's own `.venv` at those pinned versions
 - It also needs the CUDA 13 runtime and cuBLAS (`cublas64_13.dll`, `cublasLt64_13.dll`); without them it exits with `-1073741515`
 - The launcher exe bundles psutil: network throughput, CPU frequency, disk I/O rates and the engine-process memory estimate on the Monitor page use it; without it those items show a notice and neither starting nor inference is affected
@@ -244,7 +246,7 @@ Releases are a zip containing a self-contained single-file exe and two empty fol
 ```powershell
 python -m pip install pyinstaller pywebview psutil
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Package
-# -> dist\BasaltLauncher-v<version>-windows-x64.zip (~13.8 MB)
+# -> dist\BasaltLauncher-v<version>-windows-x64.zip (~17.5 MB)
 ```
 
 Exe only: `tools\build.ps1`. Deploy to a local workspace: `tools\deploy.ps1 -Exe`.
@@ -269,26 +271,37 @@ The release workflow lives in `.github/workflows/release.yml`: pushing a `v*` ta
 
 ```
 app.py                 entry point
+run.ps1 / start.bat    launch scripts (run.ps1 -NoWindow: server only)
+requirements.txt       Python dependencies
 launcher/
   main.py              server + single instance + watchdog + window dispatch
   window.py            window layer (WebView2 / Edge / browser fallback)
+  tray.py              system tray icon and window-close prompt
+  autostart.py         Windows autostart (HKCU Run, no admin needed)
   api.py               HTTP routes, static files, login gate
   auth.py              password hashing, sessions, lockout
   engine.py            engine process, config, logs, state
   engines.py           engine repository, version scan, download/install
+  elevate.py           UAC elevation restart + bundled PawnIO driver install
   fixers.py            one-click Python / CUDA repair
   models.py            .basalt scanning and validation
+  packinfo.py          .basalt pack reading (v2 single-file / v3 parts)
   planner.py           footprint estimate (VRAM/RAM/disk)
+  recommend.py         launch-parameter suggestions by model + GPU (measured tuning)
   telemetry.py         CPU/RAM/disk/GPU/engine metrics
   probe.py             self-check
   settings.py          settings and paths
   hub.py               popular model lists
   net.py               LAN address and firewall
   pyenv.py             Python discovery
+  workbuddy.py         WorkBuddy one-click setup
+  harness.py           DeepSeek Harness one-click setup
+  vendor/              bundled sensor deps (LibreHardwareMonitor DLLs + PawnIO installer)
 web/                   index.html, app.js, style.css, i18n, icons
 tools/                 build.ps1, package.ps1, deploy.ps1, regression.py, ...
 packaging/winget/      winget manifest
 docs/                  screenshots
+test_*.py / verify_*.py / selftest.py   test and verification scripts (10 tests + source/exe checks)
 ```
 
 ## Development and regression
