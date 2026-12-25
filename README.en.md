@@ -1,11 +1,43 @@
-# Basalt Launcher
+# Basalt Launcher · Basalt-Ada Custom Edition
 
-[![version](https://img.shields.io/badge/version-0.3.11-blue)](https://github.com/Hjialiang/basalt-launcher/releases)
+[![version](https://img.shields.io/badge/version-0.3.11--ada-blue)](https://github.com/gyduck/basalt-launcher-ada)
 [English](README.en.md) · [简体中文](README.md)
 
 A Windows GUI launcher for the [Basalt](https://github.com/jesdga95/basalt) inference engine: manage engine versions, pick `.basalt` model packs, tune launch parameters, watch hardware and engine metrics, and expose it on your LAN when needed. **It is not a chat product** — point your own agent or client at `http://127.0.0.1:8080/v1`.
 
+> **This is the Basalt-Ada (RTX 40 series / sm_89) custom edition**: based on upstream [Hjialiang/basalt-launcher](https://github.com/Hjialiang/basalt-launcher) v0.3.11, adding monitor-page power/temperature/PCIe enhancements, UAC elevation + bundled PawnIO, WorkBuddy / DeepSeek Harness one-click setup, context auto-sync and more — see the next section.
+
 Since 0.3.0 the UI runs in a **WebView2 window**: no extra Edge instance, no browser extensions, no first-run/import prompts.
+
+## Customizations of this fork (Basalt-Ada)
+
+Compared with upstream v0.3.11, this fork adds the following customizations (verified on a real RTX 4070 Ti SUPER 16GB / 64GB RAM / i5-12600KF machine; test suite 10/10 passing):
+
+### Engine and hardware
+
+- **Basalt-Ada engine source**: one-click switch of the update source to `KurrynDev13/Basalt-Ada` (RTX 40 series / sm_89 optimized), coexisting with the official upstream source
+- **Bundled sensor dependencies**: `launcher/vendor/` ships LibreHardwareMonitor 0.9.6, .NET runtime DLLs and the PawnIO 2.2.0 installer — no manual dependency installation
+- **UAC elevation restart**: one-click elevation for full hardware read access (MSR registers, etc.), with bundled silent PawnIO installation and status polling
+- **RTX 4070 Ti SUPER recommended settings**: auto-detects the hardware config (4070 Ti SUPER / 64GB / 12600KF), one click to apply measured tuned parameters
+
+### Monitor page enhancements
+
+- **Power cards**: GPU / CPU power shown independently (current / limit, cumulative energy kWh) with power curves
+- **Temperature cards**: CPU / GPU / hotspot / VRAM as four independent readings, with °C/°F toggle and auto-shrinking numbers to prevent wrapping
+- **PCIe link card**: link generation / width detection and bandwidth conversion
+- **DDR / TDP / peak telemetry**: memory type and rated TDP detection, temperature / power peak tracking, GPU fan-stop detection
+- **Engine version detection fixes**: full version comparison with release suffixes (-ada.N), version display consistent with the engine list, update-verdict display (rate-limit errors no longer mask the verdict)
+
+### Integration and automation
+
+- **WorkBuddy / DeepSeek Harness one-click setup**: one click to write the local model provider (basalt-local) into the DSH / WorkBuddy config
+- **Context auto-sync**: automatically syncs context settings to the DeepSeek Harness patch when the engine loads — no manual clicking
+- **Single instance**: isolated per install directory; multiple installs don't block each other
+
+### Other
+
+- **i18n expanded to 840 entries** (Simplified Chinese / Traditional Chinese / English / Japanese)
+- **Test suite**: 10 test scripts in the repo root + verify_source_cpu / verify_exe / selftest
 
 ## Why use it
 
@@ -17,9 +49,9 @@ Since 0.3.0 the UI runs in a **WebView2 window**: no extra Edge instance, no bro
 
 ## Install
 
-Latest: **[v0.3.11](https://github.com/Hjialiang/basalt-launcher/releases/latest)**
+Latest: **[v0.3.11-ada](https://github.com/gyduck/basalt-launcher-ada/releases/latest)** (Basalt-Ada / RTX 40 series custom edition)
 
-1. Download `BasaltLauncher-v0.3.11-windows-x64.zip`
+1. Download `BasaltLauncher-v0.3.11-ada-windows-x64.zip` (the Release ships `SHA256SUMS.txt` for verification)
 2. Extract to a writable folder (avoid `C:\Program Files` unless running as admin)
 3. Run `BasaltLauncher\BasaltLauncher.exe`
 
@@ -50,7 +82,9 @@ Notes:
 
 ### Overview
 
-Engine and model side by side: version, pid, port, uptime, size, context, KV, load state, file paths. Below it: decode/prefill speed, draft hit rate, VRAM and RAM usage, the popular `.basalt` list and the engine log.
+Engine and model side by side: version, pid, port, uptime, size, context, KV, load state, file paths. Below it: decode/prefill speed, draft hit rate, VRAM and RAM usage and the engine log.
+
+This fork: the popular `.basalt` list moved to the **Models** page; the top cards now include instruction-set tags and VRAM / RAM info, with the local-machine card below the performance cards.
 
 ### Engine management
 
@@ -66,6 +100,14 @@ Engine and model side by side: version, pid, port, uptime, size, context, KV, lo
 ### Models
 
 Scans model folders for `.basalt` packs, imports them manually, sets the current model, reveals the file, removes it. Paths only — no network downloads. Supports v2 single-file packs and v3 packs in parts: select the `-01.basalt` start part, and the launcher checks that the other parts are present; importing into a model folder copies all parts of the pack.
+
+This fork adds to the Models page:
+
+- **Popular list**: the popular `.basalt` model list (moved here from the Overview page), above the imported-models card, one-click import
+- **One-click setup**: WorkBuddy / DeepSeek Harness one click to write the local model provider (basalt-local) into the config, with a config preview and one-click copy
+- **Optimized settings**: recommended parameters auto-detected from this machine's hardware (e.g. RTX 4070 Ti SUPER measured tuning), one click to apply
+
+![Models](docs/models-en.png)
 
 ### Run
 
@@ -90,9 +132,18 @@ A small self-test chat: every reply reports first-token latency, decode/prefill 
 
 ### Monitor
 
-CPU / RAM / disk / network / GPU load / GPU memory, **each with a line chart**, plus engine metrics and an **expert map** — one cell per expert, blue = VRAM, grey = RAM, amber = SSD; bright cells were used in the last second. With multiple GPUs each card gets its own load / memory row and chart (main and second in different colours).
+Real-time hardware and engine metrics, each with a line chart:
 
-Network throughput, CPU frequency and disk I/O rates come from the psutil bundled into the launcher; without it those items show a "psutil required" notice and everything else keeps working.
+- **Core six**: CPU / RAM / disk / network / GPU load / GPU memory; with multiple GPUs each card gets its own load / memory row and chart (main and second in different colours)
+- **Power** (added by this fork): GPU / CPU power shown independently — current / limit power, cumulative energy (kWh) and peaks, with power curves
+- **Temperature** (added by this fork): CPU / GPU / hotspot / VRAM as four independent readings, with °C / °F toggle and auto-shrinking numbers; temperature peak tracking
+- **PCIe link** (added by this fork): link generation / width detection and bandwidth conversion
+- **Memory and TDP** (added by this fork): DDR memory type and rated TDP detection; GPU fan-stop detection
+- **Engine metrics and expert map**: one cell per expert, blue = VRAM, grey = RAM, amber = SSD; bright cells were used in the last second
+
+Network throughput, CPU frequency and disk I/O rates come from the psutil bundled into the launcher; without it those items show a "psutil required" notice and everything else keeps working. CPU core temperature and package power need admin rights + the PawnIO driver (safe degradation when not elevated).
+
+![Monitor](docs/monitor-en.png)
 
 ### Settings
 
