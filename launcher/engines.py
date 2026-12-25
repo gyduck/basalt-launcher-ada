@@ -323,6 +323,7 @@ def activate(settings: dict, path: str) -> tuple[bool, str]:
     info = probe(path, use_cache=False)
     if not info["valid"]:
         return False, f"这个目录不是可用的引擎：{info.get('error') or '校验失败'}"
+    _ensure_ffmpeg(settings, Path(path))
     return True, info["version"]
 
 
@@ -629,6 +630,56 @@ def adopt_if_empty(settings: dict, installed_path: str | Path) -> bool:
         return False
 
 
+def _ensure_ffmpeg(settings: dict, engine_dir: Path) -> bool:
+    """新引擎 bin 缺 FFmpeg DLL 时,从启动器 bin 或已有引擎 bin 补齐。
+
+    部分引擎包(如 0.11.0-ada.x)的 bin 不带 avformat-*.dll,引擎启动时
+    按 DLL 搜索顺序(exe 目录→系统→cwd)找不到,视频能力会 off。
+    """
+    try:
+        bin_dir = engine_dir / "bin"
+        if not bin_dir.is_dir() or next(bin_dir.glob("avformat-*.dll"), None):
+            return False
+        src = None
+        for cand in (cfg.APP_DIR / "bin", cfg.APP_DIR.parent / "bin"):
+            if next(cand.glob("avformat-*.dll"), None):
+                src = cand
+                break
+        if src is None:
+            bases = []
+            try:
+                bases.append(repo_root(settings))
+            except Exception:      # noqa: BLE001
+                pass
+            ed = str((settings or {}).get("engine_dir") or "").strip()
+            if ed:
+                bases.append(Path(ed))
+            bases.append(cfg.APP_DIR / "engines")
+            for base in bases:
+                try:
+                    for child in sorted(base.glob("basalt*")):
+                        b = child / "bin"
+                        if next(b.glob("avformat-*.dll"), None):
+                            src = b
+                            break
+                except OSError:
+                    continue
+                if src is not None:
+                    break
+        if src is None:
+            return False
+        copied = 0
+        for pat in ("av*.dll", "sw*.dll"):
+            for f in src.glob(pat):
+                dst = bin_dir / f.name
+                if not dst.exists():
+                    shutil.copyfile(f, dst)
+                    copied += 1
+        return copied > 0
+    except OSError:
+        return False
+
+
 def _install_zip(zip_path: Path, version: str, settings: dict) -> dict | None:
     root = repo_root(settings)
     root.mkdir(parents=True, exist_ok=True)
@@ -679,6 +730,7 @@ def _install_zip(zip_path: Path, version: str, settings: dict) -> dict | None:
     if not info["valid"]:
         shutil.rmtree(target, ignore_errors=True)
         return None
+    _ensure_ffmpeg(settings, target)
     return info
 
 

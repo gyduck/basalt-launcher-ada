@@ -91,6 +91,7 @@ This fork: the popular `.basalt` list moved to the **Models** page; the top card
 - **Repository**: defaults to `engines\` next to the launcher (created on first run); can point at another disk or NAS
 - **Version detection and switching**: finds `basalt-v*` inside the repository; a repository root or a specific version folder both work; after switching, **the selected version is what actually launches**, and the version shown in the UI matches the running engine (release suffixes like `-ada.N` included)
 - **Environment repair**: every engine row carries a "Repair environment" button (creates/validates the engine's own `.venv` from `uv.lock`, with live progress); switching to an engine that lacks `.venv` triggers the repair automatically
+- **FFmpeg DLL auto-fill**: on install/switch, if the new engine's bin lacks `avformat-*.dll`, it is copied from the launcher's bin or an existing engine's bin (otherwise the video capability stays off)
 - **Update checks**: queries GitHub directly, prereleases included
 - **Downloads**: domestic mirrors (ghproxy, ghfast, hub.gitmirror, gh-proxy), live progress, cancel at any time, sha256 verification, automatic extraction; failures never damage the current install
 - **Local zip install**: pick a zip, no manual extraction needed
