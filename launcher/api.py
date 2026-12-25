@@ -118,7 +118,7 @@ def engine_version(settings: dict) -> str:
                                   creationflags=0x08000000 if os.name == "nt" else 0)
             raw = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()
             if raw:
-                m = re.search(r"(\d+\.\d+\.\d+)", raw[0])
+                m = re.search(r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)", raw[0])
                 version = m.group(1) if m else raw[0].strip().lstrip("v")
         except Exception:      # noqa: BLE001
             version = ""

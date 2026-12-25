@@ -59,9 +59,17 @@ _LOCK = threading.Lock()
 _ACTIVE: dict = {"resp": None}
 
 
-def version_tuple(text: str) -> tuple[int, int, int]:
-    match = _VERSION_RE.search(str(text or ""))
-    return tuple(int(x) for x in match.groups()) if match else (0, 0, 0)
+def version_tuple(text: str) -> tuple[int, ...]:
+    """排序键：取完整版本号（含发布后缀，如 -ada.2）里的全部数字。
+
+    _VERSION_RE 只取 X.Y.Z，同核心的后缀（ada.1 / ada.2）会并列，
+    排序退化成文件系统顺序，界面显示就会和实际启动的引擎不一致；
+    改用完整版本号让后缀参与比较。
+    """
+    match = _FULL_VERSION_RE.search(str(text or ""))
+    if not match:
+        return (0, 0, 0)
+    return tuple(int(n) for n in re.findall(r"\d+", match.group(1)))
 
 
 def arch() -> str:
