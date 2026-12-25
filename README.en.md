@@ -37,7 +37,7 @@ Compared with upstream v0.3.11, this fork adds the following customizations (ver
 ### Other
 
 - **i18n expanded to 909 entries** (Simplified Chinese / Traditional Chinese / English / Japanese), covering all pages including engine/model/chat/monitor; round-trip switching between the four locales is stable (no freeze, no leftovers), and "follow system" really follows the OS locale
-- **Test suite**: 10 test scripts in the repo root + verify_source_cpu / verify_exe / selftest
+- **Test suite**: 9 `test_*.py` scripts in the repo root, three more under `tools/`, plus verify_source_cpu / verify_exe / selftest
 
 ## Why use it
 
@@ -309,7 +309,7 @@ test_*.py / verify_*.py / selftest.py   test and verification scripts (10 tests 
 
 - UI text: Chinese is the source; run `python tools/extract_i18n.py` to list new strings, then add them to `web/i18n/*.json`
 - New locale: copy `en.json`, translate, extend `LOCALES` in `web/i18n.js` and the Settings dropdown
-- Regression: `python tools/regression.py` (launcher running, engine available) — 49 checks across the API, settings, four locales, engine start/stop, chat stats, LAN 404/401/login/logout and lockout handling
+- Regression: `python tools/regression.py` (launcher running, engine available) — 52 checks across the API, settings, four locales, engine start/stop, chat stats, LAN 404/401/login/logout and lockout handling; the LAN section enables LAN access automatically and restores it afterwards (`BASALT_LAN_HOST` / `BASALT_CODE` override the derivation)
 - Icons: `python tools/make_icon.py`
 
 ## License
