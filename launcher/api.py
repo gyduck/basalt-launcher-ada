@@ -1022,9 +1022,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             incoming = body.get("settings") or {}
+            # engine_dir / python 由引擎页(activate)与修复工具专属写入:UI 快照里
+            # 带着页面打开时的旧值,整对象回传会把刚切换的引擎又覆写回去。
+            protected = ("auth_pass", "engine_dir", "python")
             merged = dict(settings)
             merged.update({k: v for k, v in incoming.items()
-                           if k in cfg.DEFAULTS and k not in ("auth_pass",)})
+                           if k in cfg.DEFAULTS and k not in protected})
             repo = str(merged.get("engine_repo") or "").strip()
             if repo and not engm.valid_repo(repo):
                 self._json({"ok": False,
