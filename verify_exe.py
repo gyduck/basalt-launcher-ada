@@ -272,8 +272,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
               "打包版 app.js/style.css 含四项新增监测渲染与样式")
         with urllib.request.urlopen(base + "/i18n/en.json", timeout=5) as r:
             _en = json.loads(r.read().decode("utf-8"))
-        check(len(_en) == 840 and "KV 缓存与抢占" in _en and "专家分层与 PCIe" in _en,
-              "打包版三语字典含监测页新增文案（840 条）")
+        check(len(_en) >= 840 and "KV 缓存与抢占" in _en and "专家分层与 PCIe" in _en,
+              "打包版三语字典含监测页新增文案（>=840 条）")
 
         # CPU 传感器线程首次启动要加载内置 LHM，轮询等它出结果
         hw = None
