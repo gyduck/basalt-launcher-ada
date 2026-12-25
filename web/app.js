@@ -264,6 +264,8 @@
 
   /* ---------------- 状态轮询 ---------------- */
   async function poll() {
+    window.__pollN = (window.__pollN || 0) + 1;
+    if (window.__pollN <= 6) console.log("[app] poll " + window.__pollN);
     const data = await api("/api/state");
     if (!data || !data.ok) return;
     store.settings = data.settings || store.settings;
@@ -3942,7 +3944,9 @@
 
   /* ---------------- 启动 ---------------- */
   async function boot() {
+    console.log("[app] boot begin");
     bind();
+    console.log("[app] bound");
     restoreChat();
     restoreChatOpts();
     try {
