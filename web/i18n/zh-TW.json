@@ -78,7 +78,6 @@
   "局域网": "區域網路",
   "生成": "產生",
   "保存": "儲存",
-  "模型名": "模型名稱",
   "局域网访问时，客户端填": "區域網路存取時，用戶端填",
   "http://本机IP:端口/v1": "http://本機IP:連接埠/v1",
   "，并在 Header 里带": "，並在 Header 裡帶",
@@ -906,5 +905,7 @@
   "套用 ${g} Recommended": "套用 ${g} 推薦配置",
   "发一条消息试试。每条回复下面会写明First token延迟、Decode speed、Prefill speed和Draft hit rate率，下方的统计条是本次会话的汇总。": "發一條消息試試。每條回覆下面會寫明First token延遲、Decode speed、Prefill speed和Draft hit rate率，下方的統計條是本次會話的匯總。",
   "CPU：Source ACPI 热区 \\_TZ.TZ00（固件热区，非核心 DTS） · Monitorpeak ${t}°C": "CPU：主機板 ACPI 熱區 \\_TZ.TZ00（韌體熱區，非核心 DTS）· 監測峰值 ${t}°C",
-  "GPU ${a} W · total ${b} W · peak ${c} W · cumulative ${d} Wh · 自Monitor起 ${e} min。": "GPU ${a} W・合計 ${b} W・峰值 ${c} W・累計 ${d} Wh・自監測起 ${e} 分。"
+  "GPU ${a} W · total ${b} W · peak ${c} W · cumulative ${d} Wh · 自Monitor起 ${e} min。": "GPU ${a} W・合計 ${b} W・峰值 ${c} W・累計 ${d} Wh・自監測起 ${e} 分。",
+  "模型名称": "模型名稱",
+  "名称": "名稱"
 }
