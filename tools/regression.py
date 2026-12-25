@@ -65,6 +65,24 @@ def main():
     check("state 不含 auth_pass", isinstance(settings, dict) and "auth_pass" not in settings)
     check("state 有 engine/machine", bool(state.get("engine")) and bool(state.get("machine")))
 
+    # LAN 段前置条件:自动开启局域网访问并推导主机与访问码(跑完恢复原状)
+    global LAN_HOST, CODE, LAN
+    lan_was = bool((settings or {}).get("web_lan"))
+    if not LAN_HOST:
+        import socket
+        try:
+            LAN_HOST = socket.gethostbyname(socket.gethostname())
+        except OSError:
+            LAN_HOST = "127.0.0.1"
+        LAN = f"http://{LAN_HOST}:{LAN_PORT}"
+    if not CODE:
+        CODE = str((settings or {}).get("web_token") or "")
+    if (not lan_was) or (not CODE):
+        st, w = req(LOCAL + "/api/web", op, "POST", {"enabled": True, "token": CODE})
+        if not CODE and st == 200:
+            CODE = str((w.get("web") or {}).get("token") or "")
+        time.sleep(1)
+
     status, sess = req(LOCAL + "/api/session", op)
     check("GET /api/session 本机免登录", status == 200 and sess.get("local") is True and sess.get("authenticated") is True)
 
@@ -225,6 +243,9 @@ def main():
         check("keep-alive 同一连接连发 5 次", codes == [200] * 5, f"{codes}")
     except Exception as exc:      # noqa: BLE001
         check("keep-alive 同一连接连发 5 次", False, str(exc)[:80])
+
+    if not lan_was:
+        req(LOCAL + "/api/web", op, "POST", {"enabled": False})
 
     failed = [r for r in results if not r[0]]
     print(f"\n== {len(results) - len(failed)}/{len(results)} 通过 ==")

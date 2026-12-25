@@ -37,7 +37,7 @@
 ### 其它
 
 - **i18n 扩充至 909 条**（简体中文 / 繁體中文 / English / 日本語），覆盖引擎/模型/对话/监测等全部页面；四语往返切换稳定（不冻屏、不留残留），「跟随系统」真正跟随系统
-- **测试套件**：仓库根目录 10 个测试脚本 + verify_source_cpu / verify_exe / selftest
+- **测试套件**：仓库根目录 9 个 `test_*.py` + `tools/` 下另 3 个 + verify_source_cpu / verify_exe / selftest
 
 ## 为什么用它
 
@@ -313,7 +313,7 @@ test_*.py / verify_*.py / selftest.py   测试与校验脚本（10 个测试 + �
 
 - 改文案：中文直接写进 `index.html` / `app.js`，跑 `python tools/extract_i18n.py` 生成待翻译清单，再补到 `web/i18n/*.json`
 - 加语言：复制 `en.json` 翻译，扩展 `web/i18n.js` 的 `LOCALES` 和设置页下拉
-- 回归：`python tools/regression.py`（启动器在跑、引擎可用），覆盖 49 项接口、权限、引擎启停、对话统计、局域网与登录
+- 回归：`python tools/regression.py`（启动器在跑、引擎可用），覆盖 52 项接口、权限、引擎启停、对话统计、局域网与登录；局域网权限段会自动开启局域网访问并在跑完恢复（`BASALT_LAN_HOST` / `BASALT_CODE` 可覆盖推导）
 - 图标：`python tools/make_icon.py`
 
 ## 许可证
