@@ -401,44 +401,62 @@
     });
   }
 
-  /* 编辑模式下的长按拖拽排序:按住卡片约 0.4s 使其跟随鼠标,松开时落在目标卡片的
-     左/右半侧决定插到其前/其后;拖拽期间 pointer-events 关闭以便命中检测 */
+  /* 编辑模式下的拖拽排序:按住卡片约 0.4s 拾起,或按下后移动超 8px 立即拾起
+     (旧逻辑在计时器触发前移动即取消,导致「按下即移」永远拖不动);
+     松开时落在目标卡片左/右半侧决定插到其前/其后;松点在空隙或抽屉上时,
+     回退到拖拽过程中最后悬停的卡片。拖拽期间 pointer-events 关闭以便命中检测。 */
   let mcDragSession = null;
   let mcSuppressClick = false;
   function bindMcDrag() {
     const page = $("#page-monitor");
+    page.addEventListener("dragstart", (ev) => { if (mcEditing) ev.preventDefault(); });
     page.addEventListener("pointerdown", (ev) => {
       if (!mcEditing || mcDragSession) return;
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      if (ev.target.closest("button")) return;
       const card = ev.target.closest(".card.meter[data-mc]");
       if (!card || card.style.display === "none") return;
-      const st = { id: card.dataset.mc, el: card, x0: ev.clientX, y0: ev.clientY, active: false, timer: 0 };
-      st.timer = setTimeout(() => {
+      const st = { id: card.dataset.mc, el: card, x0: ev.clientX, y0: ev.clientY, active: false, timer: 0, hover: null };
+      const activate = () => {
+        if (st.active) return;
         st.active = true;
         mcDragSession = st;
         card.classList.add("mc-dragging");
-      }, 400);
+        card.style.transform = "scale(1.03)";
+      };
+      st.timer = setTimeout(activate, 400);
+      const findTarget = (x, y) => {
+        const under = document.elementFromPoint(x, y);
+        const t = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
+        return t && t !== card ? t : null;
+      };
+      const setHint = (t) => {
+        if (st.hover && st.hover !== t) st.hover.classList.remove("mc-drop-hint");
+        if (t) t.classList.add("mc-drop-hint");
+      };
       const move = (e2) => {
         if (!st.active) {
-          if (Math.abs(e2.clientX - st.x0) > 8 || Math.abs(e2.clientY - st.y0) > 8) {
-            clearTimeout(st.timer);
-            detach();
-          }
-          return;
+          if (Math.abs(e2.clientX - st.x0) > 8 || Math.abs(e2.clientY - st.y0) > 8) activate();
+          else return;
         }
         const dx = e2.clientX - st.x0, dy = e2.clientY - st.y0;
         st.el.style.transform = "translate(" + dx + "px," + dy + "px) scale(1.03)";
+        const t = findTarget(e2.clientX, e2.clientY);
+        if (t !== st.hover) { st.hover = t; setHint(t); }
       };
       const up = (e2) => {
         clearTimeout(st.timer);
         detach();
+        const hover = st.hover;
+        if (hover) hover.classList.remove("mc-drop-hint");
+        st.hover = null;
         if (!st.active) return;
         st.el.classList.remove("mc-dragging");
         st.el.style.transform = "";
         mcDragSession = null;
         mcSuppressClick = true;
         setTimeout(() => { mcSuppressClick = false; }, 250);
-        mcDrop(st, e2);
+        mcDrop(st, e2, hover);
       };
       const detach = () => {
         window.removeEventListener("pointermove", move);
@@ -456,10 +474,11 @@
     }, true);
   }
 
-  function mcDrop(st, ev) {
+  function mcDrop(st, ev, hoverFallback) {
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
-    const target = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
-    if (!target || target === st.el) return;
+    let target = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
+    if (!target || target === st.el) target = (hoverFallback && hoverFallback !== st.el) ? hoverFallback : null;
+    if (!target) return;
     const order = monitorOrderNow();
     const from = order.indexOf(st.id);
     const ti = order.indexOf(target.dataset.mc);

@@ -739,6 +739,7 @@ html[data-i18n-pending] body{visibility:hidden}
 #page-monitor.mc-editing .card.meter>.mc-hide{display:flex}
 .mc-hide:hover{color:var(--text);border-color:var(--accent-line)}
 .card.meter.mc-dragging{pointer-events:none;z-index:60;cursor:grabbing;opacity:.92;box-shadow:0 10px 26px var(--shadow)}
+.card.meter.mc-drop-hint{outline:2px dashed var(--accent-line);outline-offset:2px}
 /* 隐藏卡片抽屉:编辑模式下从底部弹出,点击条目恢复 */
 .mc-drawer{position:fixed;left:0;right:0;bottom:0;z-index:80;background:var(--card);border-top:1px solid var(--line);
   box-shadow:0 -4px 16px var(--shadow);transform:translateY(105%);transition:transform .22s ease;padding:10px 16px 14px}
