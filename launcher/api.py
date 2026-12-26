@@ -735,6 +735,20 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/models/download":
+            ok, msg = mod.start_download(settings, str(body.get("repo") or ""), str(body.get("file") or ""))
+            self._json({"ok": ok, "message": msg, "error": "" if ok else msg}, 200 if ok else 400)
+            return
+
+        if path == "/api/models/download/status":
+            self._json({"ok": True, **mod.download_status()})
+            return
+
+        if path == "/api/models/download/cancel":
+            mod.cancel_download()
+            self._json({"ok": True, "message": "已请求取消"})
+            return
+
         if path == "/api/models/pick":
             mode = str(body.get("mode") or "file")
             picked = pick_path(mode)

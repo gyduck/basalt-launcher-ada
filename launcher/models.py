@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from . import packinfo
@@ -197,3 +199,75 @@ def remove(entry_id: str, delete_file: bool = False) -> tuple[bool, str]:
         except OSError as exc:
             return False, f"已从列表移除，但删除文件失败：{exc}"
     return True, "已从列表移除（文件保留）"
+
+
+# ---------- 直接下载模型到模型目录 ----------
+DL: dict = {"running": False, "phase": "", "message": "", "bytes": 0, "total": 0,
+            "error": "", "file": "", "cancel": False}
+
+
+def _model_url(source: str, repo: str, file: str) -> str:
+    repo = repo.strip().strip("/")
+    file = file.strip().lstrip("/")
+    if source == "modelscope":
+        return f"https://modelscope.cn/models/{repo}/resolve/master/{file}"
+    return f"https://huggingface.co/{repo}/resolve/main/{file}"
+
+
+def start_download(settings: dict, repo: str, file: str) -> tuple[bool, str]:
+    repo, file = repo.strip(), file.strip().lstrip("/")
+    if not repo or not file:
+        return False, "需要填写仓库 ID 与文件名"
+    if DL["running"]:
+        return False, "已有模型下载在进行"
+    dirs = settings.get("models_dirs") or []
+    dest_dir = Path(dirs[0]) if dirs else cfg.APP_DIR / "models"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    url = _model_url(str(settings.get("model_source") or "huggingface"), repo, file)
+    DL.update(running=True, phase="downloading", message="下载中", bytes=0,
+              total=0, error="", file=file, cancel=False)
+    threading.Thread(target=_download_worker, args=(url, dest_dir, file), daemon=True).start()
+    return True, f"已开始下载 {file}"
+
+
+def _download_worker(url: str, dest_dir: Path, name: str) -> None:
+    part = dest_dir / (name + ".part")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "basalt-launcher"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            DL["total"] = int(r.headers.get("Content-Length") or 0)
+            with open(part, "wb") as fh:
+                while True:
+                    if DL["cancel"]:
+                        DL["phase"] = "cancelled"
+                        DL["message"] = "已取消"
+                        break
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    DL["bytes"] += len(chunk)
+        if DL["phase"] == "cancelled":
+            part.unlink(missing_ok=True)
+        else:
+            part.replace(dest_dir / name)
+            DL["phase"] = "done"
+            DL["message"] = f"已下载 {name} 到模型目录"
+    except Exception as exc:      # noqa: BLE001
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        DL["phase"] = "error"
+        DL["error"] = str(exc)[:200]
+    finally:
+        DL["running"] = False
+
+
+def download_status() -> dict:
+    return dict(DL)
+
+
+def cancel_download() -> bool:
+    DL["cancel"] = True
+    return True
