@@ -299,6 +299,8 @@
     return el ? (el.classList.contains("card") ? el : el.closest(".card")) : null;
   }
 
+  let mcEditing = false;
+
   function initMonitorCustom() {
     const page = $("#page-monitor");
     if (!page || page.dataset.mcBound === "1") return;
@@ -312,14 +314,37 @@
     if (!$("#mc-toggle")) {
       const bar = document.createElement("div");
       bar.className = "mc-bar";
-      bar.innerHTML = "<button class=\"mini\" id=\"mc-toggle\" type=\"button\">自定义卡片</button><div id=\"mc-panel\" class=\"mc-panel\" hidden></div>";
+      bar.innerHTML = "<button class=\"mini\" id=\"mc-toggle\" type=\"button\">自定义卡片</button>";
       page.insertBefore(bar, page.firstChild);
-      $("#mc-toggle").addEventListener("click", () => {
-        const p = $("#mc-panel");
-        p.hidden = !p.hidden;
-        if (!p.hidden) renderMcPanel();
+      $("#mc-toggle").addEventListener("click", () => setMcEditing(!mcEditing));
+    }
+    if (!$("#mc-drawer")) {
+      const d = document.createElement("div");
+      d.className = "mc-drawer"; d.id = "mc-drawer";
+      d.innerHTML = "<div class=\"mc-drawer-head\"><span>隐藏的卡片</span><span class=\"hint\">点击恢复</span></div>"
+        + "<div class=\"mc-drawer-list\" id=\"mc-drawer-list\"></div>";
+      document.body.appendChild(d);
+      d.addEventListener("click", (ev) => {
+        const item = ev.target.closest(".mc-drawer-item");
+        if (!item) return;
+        const h = ((store.settings || {}).monitor_hidden || []).filter((x) => x !== item.dataset.mc);
+        saveMonitorLayout(monitorOrderNow(), h);
       });
     }
+    MONITOR_CARDS.forEach((c) => {
+      const el = monitorCardEl(c.id);
+      if (!el || el.querySelector(":scope > .mc-hide")) return;
+      const b = document.createElement("button");
+      b.className = "mc-hide"; b.type = "button"; b.textContent = "×"; b.title = "隐藏此卡片";
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const h = new Set((store.settings || {}).monitor_hidden || []);
+        h.add(c.id);
+        saveMonitorLayout(monitorOrderNow(), Array.from(h));
+      });
+      el.insertBefore(b, el.firstChild);
+    });
+    bindMcDrag();
     applyMonitorLayout();
   }
 
@@ -340,49 +365,119 @@
     });
   }
 
-  function renderMcPanel() {
-    const p = $("#mc-panel");
-    if (!p) return;
-    const order = monitorOrderNow();
-    const hidden = new Set((store.settings || {}).monitor_hidden || []);
-    p.innerHTML = "";
-    order.forEach((id, idx) => {
-      const c = MONITOR_CARDS.find((x) => x.id === id);
-      const row = document.createElement("div");
-      row.className = "mc-row";
-      const name = document.createElement("span");
-      name.className = "mc-name";
-      name.textContent = c.name;
-      const show = document.createElement("button");
-      show.className = "mini";
-      show.textContent = hidden.has(id) ? "显示" : "隐藏";
-      show.addEventListener("click", () => {
-        const h = new Set((store.settings || {}).monitor_hidden || []);
-        if (h.has(id)) h.delete(id); else h.add(id);
-        saveMonitorLayout(order.slice(), Array.from(h));
-      });
-      const up = document.createElement("button");
-      up.className = "mini"; up.textContent = "上移"; up.disabled = idx === 0;
-      up.addEventListener("click", () => {
-        const o = order.slice(); const t = o[idx - 1]; o[idx - 1] = o[idx]; o[idx] = t;
-        saveMonitorLayout(o, Array.from(hidden));
-      });
-      const down = document.createElement("button");
-      down.className = "mini"; down.textContent = "下移"; down.disabled = idx === order.length - 1;
-      down.addEventListener("click", () => {
-        const o = order.slice(); const t = o[idx + 1]; o[idx + 1] = o[idx]; o[idx] = t;
-        saveMonitorLayout(o, Array.from(hidden));
-      });
-      row.appendChild(name); row.appendChild(show); row.appendChild(up); row.appendChild(down);
-      p.appendChild(row);
+  function setMcEditing(on) {
+    mcEditing = on;
+    const page = $("#page-monitor");
+    if (page) page.classList.toggle("mc-editing", on);
+    const btn = $("#mc-toggle");
+    if (btn) { btn.textContent = on ? "完成" : "自定义卡片"; btn.classList.toggle("on", on); }
+    const d = $("#mc-drawer");
+    if (!d) return;
+    if (on) { renderMcDrawer(); d.classList.add("open"); }
+    else d.classList.remove("open");
+  }
+
+  function renderMcDrawer() {
+    const list = $("#mc-drawer-list");
+    if (!list) return;
+    const hidden = (store.settings || {}).monitor_hidden || [];
+    const names = new Map(MONITOR_CARDS.map((c) => [c.id, c.name]));
+    list.innerHTML = "";
+    if (!hidden.length) {
+      const e = document.createElement("div");
+      e.className = "mc-drawer-empty";
+      e.textContent = "没有隐藏的卡片";
+      list.appendChild(e);
+      return;
+    }
+    hidden.forEach((id) => {
+      const item = document.createElement("div");
+      item.className = "mc-drawer-item";
+      item.dataset.mc = id;
+      const nm = document.createElement("span");
+      nm.textContent = names.get(id) || id;
+      item.appendChild(nm);
+      list.appendChild(item);
     });
+  }
+
+  /* 编辑模式下的长按拖拽排序:按住卡片约 0.4s 使其跟随鼠标,松开时落在目标卡片的
+     左/右半侧决定插到其前/其后;拖拽期间 pointer-events 关闭以便命中检测 */
+  let mcDragSession = null;
+  let mcSuppressClick = false;
+  function bindMcDrag() {
+    const page = $("#page-monitor");
+    page.addEventListener("pointerdown", (ev) => {
+      if (!mcEditing || mcDragSession) return;
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      const card = ev.target.closest(".card.meter[data-mc]");
+      if (!card || card.style.display === "none") return;
+      const st = { id: card.dataset.mc, el: card, x0: ev.clientX, y0: ev.clientY, active: false, timer: 0 };
+      st.timer = setTimeout(() => {
+        st.active = true;
+        mcDragSession = st;
+        card.classList.add("mc-dragging");
+      }, 400);
+      const move = (e2) => {
+        if (!st.active) {
+          if (Math.abs(e2.clientX - st.x0) > 8 || Math.abs(e2.clientY - st.y0) > 8) {
+            clearTimeout(st.timer);
+            detach();
+          }
+          return;
+        }
+        const dx = e2.clientX - st.x0, dy = e2.clientY - st.y0;
+        st.el.style.transform = "translate(" + dx + "px," + dy + "px) scale(1.03)";
+      };
+      const up = (e2) => {
+        clearTimeout(st.timer);
+        detach();
+        if (!st.active) return;
+        st.el.classList.remove("mc-dragging");
+        st.el.style.transform = "";
+        mcDragSession = null;
+        mcSuppressClick = true;
+        setTimeout(() => { mcSuppressClick = false; }, 250);
+        mcDrop(st, e2);
+      };
+      const detach = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+    });
+    page.addEventListener("click", (ev) => {
+      if (!mcSuppressClick) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, true);
+  }
+
+  function mcDrop(st, ev) {
+    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+    const target = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
+    if (!target || target === st.el) return;
+    const order = monitorOrderNow();
+    const from = order.indexOf(st.id);
+    const ti = order.indexOf(target.dataset.mc);
+    if (from < 0 || ti < 0) return;
+    const tr = target.getBoundingClientRect();
+    const next = order.filter((x) => x !== st.id);
+    let insertAt = next.indexOf(target.dataset.mc);
+    if (ev.clientX > tr.left + tr.width / 2) insertAt += 1;
+    next.splice(insertAt, 0, st.id);
+    if (next.join(",") === order.join(",")) return;
+    saveMonitorLayout(next, Array.from((store.settings || {}).monitor_hidden || []));
   }
 
   async function saveMonitorLayout(order, hiddenList) {
     const res = await api("/api/settings", { settings: { monitor_order: order, monitor_hidden: hiddenList } });
     if (res && res.ok) store.settings = res.settings;
     applyMonitorLayout();
-    renderMcPanel();
+    renderMcDrawer();
   }
 
 
@@ -425,7 +520,7 @@
     $("#page-title").textContent = PAGE_TITLES[page];
     if (page === "engines") loadEngines();
     if (page === "models") { loadModels(); if (!store.hot) loadHot(false); loadHarnessStatus(); loadPresetEligibility(); bindModelDownload(); }
-    if (page === "monitor") { startMonitorLoop(); initMonitorCustom(); applyMonitorLayout(); } else stopMonitorLoop();
+    if (page === "monitor") { startMonitorLoop(); initMonitorCustom(); applyMonitorLayout(); } else { stopMonitorLoop(); if (mcEditing) setMcEditing(false); }
     if (page === "settings") { fillSettings(); loadDetect(); ensureAccentUI(); applyAccentColor(); }
     if (page === "run") fillRun();
     if (page === "chat") renderChatPage();
