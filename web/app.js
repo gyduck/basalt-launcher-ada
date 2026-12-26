@@ -287,6 +287,11 @@
     { id: "pcie", name: "PCIe 链路" },
     { id: "net", name: "网络" },
     { id: "power", name: "功耗" },
+    { id: "engine", name: "Basalt 引擎" },
+    { id: "kv", name: "KV 缓存与抢占" },
+    { id: "lat", name: "延迟与完成质量" },
+    { id: "expert", name: "专家分层与 PCIe" },
+    { id: "expmap", name: "专家图" },
   ];
 
   function monitorCardEl(id) {
@@ -294,6 +299,8 @@
       cpu: ".cpu-card", temp: "#hw-temp-card", mem: "#hw-mem", disk: "#hw-disk-foot",
       gpuload: "#hw-gpu-load-list", vram: "#hw-gpu-vram-list", pcie: "#hw-pcie-card",
       net: "#hw-net-foot", power: "#hw-power-card",
+      engine: "#mc-engine-card", kv: "#ens-kv-card", lat: "#ens-latency-card",
+      expert: "#ens-expert-card", expmap: "#mc-expmap-card",
     }[id];
     const el = sel ? document.querySelector(sel) : null;
     return el ? (el.classList.contains("card") ? el : el.closest(".card")) : null;
@@ -306,11 +313,16 @@
     if (!page || page.dataset.mcBound === "1") return;
     page.dataset.mcBound = "1";
     const first = page.querySelector(".grid4");
+    /* 整行/半行卡片并入 grid4 后用跨列规则保持原形态:功耗/引擎/专家分层/专家图整行,KV/延迟半行 */
+    const spanCls = { power: "mc-span-all", engine: "mc-span-all", expert: "mc-span-all", expmap: "mc-span-all", kv: "mc-span-half", lat: "mc-span-half" };
     MONITOR_CARDS.forEach((c) => {
       const el = monitorCardEl(c.id);
-      if (el && first) { el.dataset.mc = c.id; first.appendChild(el); }
+      if (!el || !first) return;
+      el.dataset.mc = c.id;
+      if (spanCls[c.id]) el.classList.add(spanCls[c.id]);
+      first.appendChild(el);
     });
-    page.querySelectorAll(".grid4").forEach((g) => { if (!g.querySelector(".card")) g.remove(); });
+    page.querySelectorAll(".grid4, .grid2").forEach((g) => { if (!g.querySelector(".card")) g.remove(); });
     if (!$("#mc-toggle")) {
       const bar = document.createElement("div");
       bar.className = "mc-bar";
@@ -327,8 +339,8 @@
       d.addEventListener("click", (ev) => {
         const item = ev.target.closest(".mc-drawer-item");
         if (!item) return;
-        const h = ((store.settings || {}).monitor_hidden || []).filter((x) => x !== item.dataset.mc);
-        saveMonitorLayout(monitorOrderNow(), h);
+        const id = item.dataset.mc;
+        saveMonitorLayout((order, hidden) => ({ order, hidden: hidden.filter((x) => x !== id) }));
       });
     }
     MONITOR_CARDS.forEach((c) => {
@@ -338,9 +350,7 @@
       b.className = "mc-hide"; b.type = "button"; b.textContent = "×"; b.title = "隐藏此卡片";
       b.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const h = new Set((store.settings || {}).monitor_hidden || []);
-        h.add(c.id);
-        saveMonitorLayout(monitorOrderNow(), Array.from(h));
+        saveMonitorLayout((order, hidden) => ({ order, hidden: hidden.includes(c.id) ? hidden : hidden.concat([c.id]) }));
       });
       el.insertBefore(b, el.firstChild);
     });
@@ -414,7 +424,7 @@
       if (!mcEditing || mcDragSession) return;
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
       if (ev.target.closest("button")) return;
-      const card = ev.target.closest(".card.meter[data-mc]");
+      const card = ev.target.closest(".card[data-mc]");
       if (!card || card.style.display === "none") return;
       const st = { id: card.dataset.mc, el: card, x0: ev.clientX, y0: ev.clientY, active: false, timer: 0, hover: null };
       const activate = () => {
@@ -427,7 +437,7 @@
       st.timer = setTimeout(activate, 400);
       const findTarget = (x, y) => {
         const under = document.elementFromPoint(x, y);
-        const t = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
+        const t = under && under.closest ? under.closest(".card[data-mc]") : null;
         return t && t !== card ? t : null;
       };
       const setHint = (t) => {
@@ -476,27 +486,37 @@
 
   function mcDrop(st, ev, hoverFallback) {
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
-    let target = under && under.closest ? under.closest(".card.meter[data-mc]") : null;
+    let target = under && under.closest ? under.closest(".card[data-mc]") : null;
     if (!target || target === st.el) target = (hoverFallback && hoverFallback !== st.el) ? hoverFallback : null;
     if (!target) return;
-    const order = monitorOrderNow();
-    const from = order.indexOf(st.id);
-    const ti = order.indexOf(target.dataset.mc);
-    if (from < 0 || ti < 0) return;
+    const targetId = target.dataset.mc;
     const tr = target.getBoundingClientRect();
-    const next = order.filter((x) => x !== st.id);
-    let insertAt = next.indexOf(target.dataset.mc);
-    if (ev.clientX > tr.left + tr.width / 2) insertAt += 1;
-    next.splice(insertAt, 0, st.id);
-    if (next.join(",") === order.join(",")) return;
-    saveMonitorLayout(next, Array.from((store.settings || {}).monitor_hidden || []));
+    const after = ev.clientX > tr.left + tr.width / 2;
+    saveMonitorLayout((order, hidden) => {
+      const from = order.indexOf(st.id);
+      const ti = order.indexOf(targetId);
+      if (from < 0 || ti < 0) return { order, hidden };
+      const next = order.filter((x) => x !== st.id);
+      let insertAt = next.indexOf(targetId);
+      if (after) insertAt += 1;
+      next.splice(insertAt, 0, st.id);
+      return { order: next, hidden };
+    });
   }
 
-  async function saveMonitorLayout(order, hiddenList) {
-    const res = await api("/api/settings", { settings: { monitor_order: order, monitor_hidden: hiddenList } });
-    if (res && res.ok) store.settings = res.settings;
-    applyMonitorLayout();
-    renderMcDrawer();
+  /* 保存串行化:两次操作间隔小于一个请求往返时,后一个会基于旧 settings 计算而互相覆盖。
+     mutate 回调在轮到执行时基于最新 store.settings 计算 order/hidden */
+  let mcSaveQueue = Promise.resolve();
+  function saveMonitorLayout(mutate) {
+    const job = mcSaveQueue.then(async () => {
+      const out = mutate(monitorOrderNow(), Array.from((store.settings || {}).monitor_hidden || []));
+      const res = await api("/api/settings", { settings: { monitor_order: out.order, monitor_hidden: out.hidden } });
+      if (res && res.ok) store.settings = res.settings;
+      applyMonitorLayout();
+      renderMcDrawer();
+    });
+    mcSaveQueue = job.catch(() => {});
+    return job;
   }
 
 

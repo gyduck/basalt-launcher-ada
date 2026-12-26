@@ -27,6 +27,7 @@ Compared with upstream v0.3.11, this fork adds the following customizations (ver
 - **PCIe link card**: link generation / width detection and bandwidth conversion
 - **DDR / TDP / peak telemetry**: memory type and rated TDP detection, temperature / power peak tracking, GPU fan-stop detection
 - **Engine version detection fixes**: full version comparison with release suffixes (-ada.N), version display consistent with the engine list, update-verdict display (rate-limit errors no longer mask the verdict)
+- **Monitor card customization**: click **Customize cards** to enter edit mode — all 14 cards (hardware / engine / KV / latency / expert) can be hidden via the corner × button and reordered by dragging (press-and-move or long-press to pick up, dashed drop hint); hidden cards collect in a bottom drawer and restore on click; order and visibility persist
 
 ### Integration and automation
 
@@ -146,6 +147,10 @@ Real-time hardware and engine metrics, each with a line chart:
 Network throughput, CPU frequency and disk I/O rates come from the psutil bundled into the launcher; without it those items show a "psutil required" notice and everything else keeps working. CPU core temperature and package power need admin rights + the PawnIO driver (safe degradation when not elevated).
 
 ![Monitor](docs/monitor-en.png)
+
+**Card customization** (added by this fork): every card on the Monitor page supports edit mode — after clicking **Customize cards**, a corner × button hides that card; press a card (or press and move) to drag-reorder it with a dashed drop hint, applied on release; hidden cards collect in a bottom drawer and restore on click. Order and visibility persist to settings.
+
+![Monitor card customization demo](docs/monitor-card-edit.gif)
 
 ### Settings
 
