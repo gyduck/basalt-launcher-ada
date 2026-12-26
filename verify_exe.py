@@ -17,7 +17,7 @@ from _paths import OUT_DIR, SRC
 EXE = SRC / "dist" / "BasaltLauncher.exe"
 OUT = OUT_DIR
 OUT.mkdir(parents=True, exist_ok=True)
-ZIP = OUT / "BasaltLauncher-v0.3.11-ada-windows-x64.zip"
+ZIP = OUT / "BasaltLauncher-v0.3.11.1-windows-x64.zip"
 
 def check(cond, msg):
     if not cond:

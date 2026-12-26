@@ -72,7 +72,7 @@ python -m PyInstaller --noconfirm BasaltLauncher.spec
 #    产物：basalt-launcher/dist/BasaltLauncher.exe（单文件，约 17.9 MB）
 cd ..
 python test_takeover_exe.py        # 需要上一步产物；末行 TAKEOVER E2E PASSED (9 checks)
-python verify_exe.py               # 占端口 18998/18999；生成 release\BasaltLauncher-v0.3.11-ada-windows-x64.zip
+python verify_exe.py               # 占端口 18998/18999；生成 release\BasaltLauncher-v0.3.11.1-windows-x64.zip
 #    末行应为 EXE E2E VERIFICATION PASSED
 ```
 
@@ -122,8 +122,8 @@ python verify_exe.py               # 占端口 18998/18999；生成 release\Basa
 
 版本与命名约定：
 
-- 版本号沿用 `v0.3.11`；纯文档/脚本变更不重打 exe 时用 `-handoff` / `-repack` 后缀并在 CHANGELOG 写明 exe 未变。
-- exe 文件名 `BasaltLauncher-v0.3.11-<tag>.exe`；Windows 发布包固定为 `BasaltLauncher-v0.3.11-ada-windows-x64.zip`（结构 `BasaltLauncher/{BasaltLauncher.exe,data/,engines/}`）；交接包 `BasaltLauncher-v0.3.11-handoff.zip`；纯源码快照 `BasaltLauncher-v0.3.11-source.zip`。
+- 版本号沿用当前发布(当前 `v0.3.11.1`)；纯文档/脚本变更不重打 exe 时用 `-handoff` / `-repack` 后缀并在 CHANGELOG 写明 exe 未变。
+- exe 文件名 `BasaltLauncher-v<版本>-<tag>.exe`；Windows 发布包 `BasaltLauncher-v<版本>-windows-x64.zip`（当前 `BasaltLauncher-v0.3.11.1-windows-x64.zip`，结构 `BasaltLauncher/{BasaltLauncher.exe,data/,engines/}`）；交接包 `BasaltLauncher-v0.3.11.1-handoff.zip`；纯源码快照 `BasaltLauncher-v0.3.11.1-source.zip`。
 
 ---
 

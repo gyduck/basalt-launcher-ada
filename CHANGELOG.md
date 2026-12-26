@@ -7,6 +7,12 @@
 > 2. 源码不是 git 仓库，没有 `.git`；历史请以本文件 + `各函数注释` 为准（需要版本管理时按 `HANDOFF.md` 第 4 节把交接包根目录 `git init`）。
 > 3. 修改前端时注意 `web/i18n/{en,ja,zh-TW}.json` 三份字典与验证脚本 `build/verify_source_cpu.py`、`build/verify_exe.py` 中的断言必须同步更新。
 
+## 当前发布:v0.3.11.1(2026-12-26)
+
+- **版本号**:`launcher/__init__.py` `__version__` 0.3.11 → **0.3.11.1**;GitHub Release tag `v0.3.11.1`,发布包 `BasaltLauncher-v0.3.11.1-windows-x64.zip`(exe 重打,verify_exe 端到端验证);旧 `v0.3.11-ada` release 保留不动。
+- **新内容(PR #19~#25)**:模型直接下载(hf/modelscope 源、进度/取消、完成自动进列表,#19);launcher.log 按大小轮转 + sys/threading excepthook 落盘、serve-*.log 启动裁剪保留 20 份、verify_exe 增日志非空断言(#19);按钮蓝底白字(亮/暗两态)、背景跟随系统亮暗(#20);主题 accent 色自定义(拾色器+预设+复位)与监测卡自定义面板(#21);监测卡编辑模式:左上角 × 隐藏 / 拖拽换序(按下即移或长按拾起,落点虚线提示)/ 隐藏卡片进底部抽屉点击恢复(#21~#24);监测页全部 14 张卡片可自定义 + 跨列保形 + 保存串行化竞态修复(#25);README 中英条目与 GIF 演示(docs/monitor-card-edit.gif)(#25)。
+- 交接包与发布流程见 `HANDOFF.md`;handoff/source 快照 zip 下次运行 make_handoff.py 时按 v0.3.11.1 重生成。
+
 ## 当前交接基线:2026-12-25(v0.3.11,上游重放)
 
 - **基线迁移**:源码基线由上游 v0.3.4(commit `d70762a`)迁移到上游 main 最新 commit `7c54169`(**v0.3.11**,含 winget 清单元数据提交)。拉取方式:git + OpenSSL 后端(`-c http.sslBackend=openssl`;本机 Schannel TLS 凭据损坏时的绕行方案,与仓库无关)。
