@@ -211,6 +211,12 @@ class EngineManager:
         args = self.command(settings, config_path)
 
         cfg.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        old_serve = sorted(cfg.LOG_DIR.glob("serve-*.log"), key=lambda p: p.name, reverse=True)
+        for stale in old_serve[20:]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
         self._log_file = cfg.LOG_DIR / f"serve-{time.strftime('%Y%m%d-%H%M%S')}.log"
         with self.lock:
             self.phase = "starting"

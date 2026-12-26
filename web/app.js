@@ -253,7 +253,7 @@
     $$(".page").forEach((el) => { el.hidden = el.id !== "page-" + page; });
     $("#page-title").textContent = PAGE_TITLES[page];
     if (page === "engines") loadEngines();
-    if (page === "models") { loadModels(); if (!store.hot) loadHot(false); loadHarnessStatus(); loadPresetEligibility(); }
+    if (page === "models") { loadModels(); if (!store.hot) loadHot(false); loadHarnessStatus(); loadPresetEligibility(); bindModelDownload(); }
     if (page === "monitor") startMonitorLoop(); else stopMonitorLoop();
     if (page === "settings") { fillSettings(); loadDetect(); }
     if (page === "run") fillRun();
@@ -458,6 +458,57 @@
   }
 
   /* ---------------- 热门 .basalt 模型（魔搭） ---------------- */
+  /* ---------------- 模型直接下载 ---------------- */
+  let mdlDlTimer = null;
+
+  async function pollModelDownload() {
+    if (mdlDlTimer) clearInterval(mdlDlTimer);
+    const tick = async () => {
+      let st = null;
+      try { st = await api("/api/models/download/status"); } catch (e) { return; }
+      const el = $("#mdl-dl-state");
+      const cancel = $("#mdl-dl-cancel");
+      const go = $("#mdl-dl-go");
+      if (el) {
+        if (st.total) {
+          el.textContent = `${st.message || st.phase} ${((st.bytes / st.total) * 100).toFixed(1)}% · ${(st.bytes / 1e6).toFixed(1)}/${(st.total / 1e6).toFixed(1)} MB`;
+        } else {
+          el.textContent = (st.message || st.phase || "") + (st.bytes ? ` · ${(st.bytes / 1e6).toFixed(1)} MB` : "");
+        }
+      }
+      if (cancel) cancel.hidden = !st.running;
+      if (go) go.disabled = !!st.running;
+      if (!st.running) {
+        clearInterval(mdlDlTimer);
+        mdlDlTimer = null;
+        if (st.error) toast(st.error, true);
+        if (st.phase === "done") {
+          toast(st.message || "下载完成");
+          await loadModels();
+        }
+      }
+    };
+    await tick();
+    mdlDlTimer = setInterval(tick, 2000);
+  }
+
+  function bindModelDownload() {
+    const go = $("#mdl-dl-go");
+    if (!go || go.dataset.bound) return;
+    go.dataset.bound = "1";
+    go.addEventListener("click", async () => {
+      const res = await api("/api/models/download", {
+        repo: ($("#mdl-dl-repo") || {}).value || "",
+        file: ($("#mdl-dl-file") || {}).value || "",
+      });
+      toast(res.message || res.error, !res.ok);
+      if (res.ok) await pollModelDownload();
+    });
+    const cancel = $("#mdl-dl-cancel");
+    if (cancel) cancel.addEventListener("click", async () => { await api("/api/models/download/cancel", {}); });
+    pollModelDownload();
+  }
+
   async function loadHot(force) {
     const data = await api("/api/hot-models" + (force ? "?refresh=1" : ""));
     store.hot = data;

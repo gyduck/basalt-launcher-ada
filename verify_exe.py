@@ -331,6 +331,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
               f"同目录第二个实例快速复用已有实例（返回码 {second.returncode}，{dt:.1f}s）")
         with urllib.request.urlopen(base + "/api/state", timeout=5) as r:
             check(json.loads(r.read().decode("utf-8")).get("ok") is True, "首个实例仍正常服务")
+        logp = app.parent / "data" / "logs" / "launcher.log"
+        check(logp.exists() and logp.stat().st_size > 0, f"launcher.log 已落盘且非空（{logp.name}）")
 
         # 单实例（跨目录隔离）：另一套安装目录里的启动器不应被本目录实例阻塞
         app2_dir = Path(td) / "other"
