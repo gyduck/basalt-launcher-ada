@@ -721,9 +721,10 @@ html[data-i18n-pending] body{visibility:hidden}
 
 /* monitor card custom panel + accent controls; cards keep native grid sizing:
    auto-fill their row cell (adaptive height, equal per row), rounded via base .card */
-/* 功耗卡原本在 grid4 之外独占整行;自定义面板把全部卡片并入首个 grid4 后,
-   用 grid-column:1/-1 恢复其整行宽度(与下方引擎/专家卡同形态) */
-#page-monitor .grid4>.card.meter.power-card{grid-column:1/-1}
+/* 全部监测卡并入首个 grid4 后,用跨列规则保持原形态:
+   mc-span-all 整行(功耗/引擎/专家分层/专家图),mc-span-half 半行(KV/延迟) */
+#page-monitor .grid4>.card.mc-span-all{grid-column:1/-1}
+#page-monitor .grid4>.card.mc-span-half{grid-column:span 2}
 .mc-bar{margin:0 0 10px}
 .mc-panel{margin-top:8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);padding:8px}
 .mc-row{display:flex;align-items:center;gap:8px;padding:4px 2px}
@@ -732,14 +733,14 @@ html[data-i18n-pending] body{visibility:hidden}
 .accent-row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
 
 /* 监测卡编辑模式:左上角隐藏按钮 + 长按拖拽排序 */
-#page-monitor.mc-editing .card.meter{position:relative;overflow:visible;cursor:grab;user-select:none}
+#page-monitor.mc-editing .card[data-mc]{position:relative;overflow:visible;cursor:grab;user-select:none}
 .mc-hide{position:absolute;top:-9px;left:-9px;z-index:7;width:22px;height:22px;border-radius:50%;
   background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1;
   align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 4px var(--shadow);padding:0;display:none}
-#page-monitor.mc-editing .card.meter>.mc-hide{display:flex}
+#page-monitor.mc-editing .card[data-mc]>.mc-hide{display:flex}
 .mc-hide:hover{color:var(--text);border-color:var(--accent-line)}
-.card.meter.mc-dragging{pointer-events:none;z-index:60;cursor:grabbing;opacity:.92;box-shadow:0 10px 26px var(--shadow)}
-.card.meter.mc-drop-hint{outline:2px dashed var(--accent-line);outline-offset:2px}
+.card[data-mc].mc-dragging{pointer-events:none;z-index:60;cursor:grabbing;opacity:.92;box-shadow:0 10px 26px var(--shadow)}
+.card[data-mc].mc-drop-hint{outline:2px dashed var(--accent-line);outline-offset:2px}
 /* 隐藏卡片抽屉:编辑模式下从底部弹出,点击条目恢复 */
 .mc-drawer{position:fixed;left:0;right:0;bottom:0;z-index:80;background:var(--card);border-top:1px solid var(--line);
   box-shadow:0 -4px 16px var(--shadow);transform:translateY(105%);transition:transform .22s ease;padding:10px 16px 14px}
