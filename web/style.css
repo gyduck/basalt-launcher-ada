@@ -719,10 +719,11 @@ html[data-i18n-pending] body{visibility:hidden}
 .hw-gpu-list>.meter-value{margin-top:4px;margin-bottom:0}
 .hw-gpu-list>.meter-value+.bar{margin-top:-2px}
 
-/* square rounded monitor cards + custom panel + accent controls */
-#page-monitor .card.meter{aspect-ratio:1/1;border-radius:var(--radius);overflow:auto}
-#page-monitor .card.meter::-webkit-scrollbar{width:6px}
-#page-monitor .card.meter::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+/* monitor card custom panel + accent controls; cards keep native grid sizing:
+   auto-fill their row cell (adaptive height, equal per row), rounded via base .card */
+/* 功耗卡原本在 grid4 之外独占整行;自定义面板把全部卡片并入首个 grid4 后,
+   用 grid-column:1/-1 恢复其整行宽度(与下方引擎/专家卡同形态) */
+#page-monitor .grid4>.card.meter.power-card{grid-column:1/-1}
 .mc-bar{margin:0 0 10px}
 .mc-panel{margin-top:8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);padding:8px}
 .mc-row{display:flex;align-items:center;gap:8px;padding:4px 2px}
