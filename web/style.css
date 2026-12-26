@@ -5,7 +5,8 @@
   --line:rgba(0,0,0,.10); --line-soft:rgba(0,0,0,.06);
   --text:#0f1115; --ink:#0f1115; --text-2:#3c3c3d; --muted:#61666b; --muted-2:#81858c;
   --accent:#4176e6; --accent-dark:#2f5cc0; --accent-soft:rgba(65,118,230,.10); --accent-line:rgba(65,118,230,.28);
-  --primary:#0f1115; --on-primary:#ffffff;
+  --primary:#2563eb; --on-primary:#ffffff;
+  --btn-bg:#2563eb; --btn-bg-hover:#1d4ed8; --btn-fg:#ffffff; --btn-line:#2563eb;
   --ok:#22c55e; --ok-soft:rgba(34,197,94,.10); --ok-line:rgba(34,197,94,.28);
   --warn:#f59e0b; --warn-soft:rgba(245,158,11,.12); --warn-line:rgba(245,158,11,.32);
   --fail:#ec1313; --fail-soft:rgba(236,19,19,.08); --fail-line:rgba(236,19,19,.26);
@@ -27,7 +28,8 @@
   --line:rgba(255,255,255,.12); --line-soft:rgba(255,255,255,.06);
   --text:#f9fafb; --ink:#f9fafb; --text-2:#e4e6e8; --muted:#cfd3d6; --muted-2:#adb2b8;
   --accent:#7aaaff; --accent-dark:#a9c8ff; --accent-soft:rgba(122,170,255,.14); --accent-line:rgba(122,170,255,.34);
-  --primary:#f9fafb; --on-primary:#151517;
+  --primary:#3b82f6; --on-primary:#ffffff;
+  --btn-bg:#3b82f6; --btn-bg-hover:#2563eb; --btn-fg:#ffffff; --btn-line:#3b82f6;
   --ok:#4ade80; --ok-soft:rgba(74,222,128,.14); --ok-line:rgba(74,222,128,.30);
   --warn:#fbbf24; --warn-soft:rgba(251,191,36,.14); --warn-line:rgba(251,191,36,.32);
   --fail:#f25a5a; --fail-soft:rgba(242,90,90,.14); --fail-line:rgba(242,90,90,.32);
@@ -247,21 +249,22 @@ input::placeholder{color:var(--muted-2)}
 
 /* ---------------- 按钮 ---------------- */
 .btn{
-  border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:9px;
+  border:1px solid var(--btn-line);background:var(--btn-bg);color:var(--btn-fg);border-radius:9px;
   padding:8px 14px;font:inherit;cursor:pointer;transition:.15s;
 }
-.btn:hover{border-color:var(--track);background:var(--surface-2)}
+.btn:hover{border-color:var(--btn-bg-hover);background:var(--btn-bg-hover)}
 .btn:active{transform:translateY(1px)}
-.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.btn.primary:hover{opacity:.88}
-.btn.ghost{background:transparent}
+.btn.primary{background:var(--btn-bg);border-color:var(--btn-line);color:var(--btn-fg)}
+.btn.primary:hover{background:var(--btn-bg-hover)}
+.btn.ghost{background:transparent;color:var(--btn-bg)}
+.btn.ghost:hover{background:var(--accent-soft)}
 .btn.small{padding:6px 11px;font-size:12px;border-radius:8px}
 .btn:disabled{opacity:.38;cursor:not-allowed;filter:grayscale(.35)}
 .mini{
-  border:1px solid var(--line);background:var(--card);border-radius:7px;padding:2px 8px;
-  font-size:11px;color:var(--muted);cursor:pointer;text-decoration:none;
+  border:1px solid var(--btn-line);background:var(--btn-bg);border-radius:7px;padding:2px 8px;
+  font-size:11px;color:var(--btn-fg);cursor:pointer;text-decoration:none;
 }
-.mini:hover{border-color:var(--track)}
+.mini:hover{border-color:var(--btn-bg-hover);background:var(--btn-bg-hover)}
 
 /* ---------------- 运行页 ---------------- */
 .run-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
