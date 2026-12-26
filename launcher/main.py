@@ -19,11 +19,36 @@ PORT_FILE = cfg.DATA_DIR / "ui_port"
 _MUTEX = None
 
 
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_KEEP = 5
+
+
+def rotate_launcher_log(path: "Path") -> None:
+    """launcher.log 超阈值按大小轮转:.1… .N 顺移,最旧丢弃。修 bug 时留多份现场。"""
+    try:
+        if not path.exists() or path.stat().st_size < LOG_MAX_BYTES:
+            return
+        for i in range(LOG_KEEP - 1, 0, -1):
+            src = path.with_name(path.name + "." + str(i))
+            dst = path.with_name(path.name + "." + str(i + 1))
+            if src.exists():
+                if dst.exists():
+                    dst.unlink()
+                src.rename(dst)
+        first = path.with_name(path.name + ".1")
+        if first.exists():
+            first.unlink()
+        path.rename(first)
+    except OSError:
+        pass
+
+
 def log(message: str) -> None:
     line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n"
     try:
         cfg.LOG_DIR.mkdir(parents=True, exist_ok=True)
         path = cfg.LOG_DIR / "launcher.log"
+        rotate_launcher_log(path)
         fresh = not path.exists()
         with path.open("a", encoding="utf-8") as fh:
             if fresh:
@@ -31,6 +56,29 @@ def log(message: str) -> None:
             fh.write(line)
     except OSError:
         pass
+
+
+def install_exception_hooks() -> None:
+    """未捕获异常(主线程与线程)落盘 launcher.log,不依赖控制台窗口。"""
+    import threading
+    import traceback
+
+    def _main_hook(exc_type, exc_value, exc_tb):
+        try:
+            log("uncaught: " + "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).strip())
+        except Exception:      # noqa: BLE001
+            pass
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+    def _thread_hook(args):
+        try:
+            log("uncaught in thread %s: %s" % (getattr(args.thread, "name", "?"),
+                "".join(traceback.format_exception(args.except_type, args.except_value, args.except_tb)).strip()))
+        except Exception:      # noqa: BLE001
+            pass
+
+    sys.excepthook = _main_hook
+    threading.excepthook = _thread_hook
 
 
 # ---------- 单实例 ----------
@@ -162,6 +210,7 @@ def main(argv=None) -> int:
 
     winmod.enable_dpi_awareness()
     cfg.ensure_dirs()
+    install_exception_hooks()
     settings = cfg.load()
 
     # 提权重启：旧（普通权限）实例收到 UAC 同意后会主动退出释放互斥体与端口，
