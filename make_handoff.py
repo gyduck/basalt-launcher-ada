@@ -3,8 +3,8 @@
 用法（在工作区 build/ 或交接包根目录均可）：
     python make_handoff.py
 产物（默认 output/<id>/stage3/，可用环境变量 BASALT_OUT_DIR 覆盖）：
-    BasaltLauncher-v0.3.11-handoff.zip   解压即用：basalt-launcher/ + test_*.py + verify_*.py + HANDOFF.md + .gitignore
-    BasaltLauncher-v0.3.11-source.zip    仅 basalt-launcher/ 源码树
+    BasaltLauncher-v0.3.11.1-handoff.zip   解压即用：basalt-launcher/ + test_*.py + verify_*.py + HANDOFF.md + .gitignore
+    BasaltLauncher-v0.3.11.1-source.zip    仅 basalt-launcher/ 源码树
     CHANGELOG.md / HANDOFF.md / RELEASE-<version>.md
 """
 import hashlib
@@ -15,10 +15,10 @@ from pathlib import Path
 
 from _paths import HERE, OUT_DIR, SRC
 
-VERSION = "v0.3.11"
+VERSION = "v0.3.11.1"
 ROOT_NAME = "BasaltLauncher-handoff"
-HANDOFF_ZIP = OUT_DIR / "BasaltLauncher-v0.3.11-handoff.zip"
-SOURCE_ZIP = OUT_DIR / "BasaltLauncher-v0.3.11-source.zip"
+HANDOFF_ZIP = OUT_DIR / "BasaltLauncher-v0.3.11.1-handoff.zip"
+SOURCE_ZIP = OUT_DIR / "BasaltLauncher-v0.3.11.1-source.zip"
 
 # 运行时/产物目录不进包：含密钥的本机配置(data)、下载的引擎(engines)、PyInstaller 产物(dist/build)
 EXCLUDE_DIRS = {"dist", "build", "data", "engines", "runtime", "logs", "__pycache__",
@@ -108,7 +108,7 @@ def sync_docs() -> list[Path]:
 def write_checksums() -> Path:
     """发布目录的 SHA256SUMS.txt：exe、Windows 发布 zip、交接包、源码包（若存在）。"""
     names = ("BasaltLauncher-v0.3.11-ui-display.exe",
-             "BasaltLauncher-v0.3.11-ada-windows-x64.zip",
+             "BasaltLauncher-v0.3.11.1-windows-x64.zip",
              HANDOFF_ZIP.name, SOURCE_ZIP.name)
     lines = [f"{sha256(OUT_DIR / n)}  {n}" for n in names if (OUT_DIR / n).is_file()]
     dst = OUT_DIR / "SHA256SUMS.txt"

@@ -1,6 +1,6 @@
 # Basalt Launcher · Basalt-Ada Custom Edition
 
-[![version](https://img.shields.io/badge/version-0.3.11--ada-blue)](https://github.com/gyduck/basalt-launcher-ada)
+[![version](https://img.shields.io/badge/version-0.3.11.1-blue)](https://github.com/gyduck/basalt-launcher-ada)
 [English](README.en.md) · [简体中文](README.md)
 
 A Windows GUI launcher for the [Basalt](https://github.com/jesdga95/basalt) inference engine: manage engine versions, pick `.basalt` model packs, tune launch parameters, watch hardware and engine metrics, and expose it on your LAN when needed. **It is not a chat product** — point your own agent or client at `http://127.0.0.1:8080/v1`.
@@ -50,9 +50,9 @@ Compared with upstream v0.3.11, this fork adds the following customizations (ver
 
 ## Install
 
-Latest: **[v0.3.11-ada](https://github.com/gyduck/basalt-launcher-ada/releases/latest)** (Basalt-Ada / RTX 40 series custom edition)
+Latest: **[v0.3.11.1](https://github.com/gyduck/basalt-launcher-ada/releases/latest)** (Basalt-Ada / RTX 40 series custom edition)
 
-1. Download `BasaltLauncher-v0.3.11-ada-windows-x64.zip` (the Release ships `SHA256SUMS.txt` for verification)
+1. Download `BasaltLauncher-v0.3.11.1-windows-x64.zip` (the Release ships `SHA256SUMS.txt` for verification)
 2. Extract to a writable folder (avoid `C:\Program Files` unless running as admin)
 3. Run `BasaltLauncher\BasaltLauncher.exe`
 
