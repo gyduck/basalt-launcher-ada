@@ -213,7 +213,178 @@
       const now = dark ? "夜间" : "白天";
       label.textContent = mode === "auto" ? `跟随系统 · 当前${now}` : now;
     }
+    applyAccentColor();
   }
+
+  /* ---------------- 自定义主题色与监测卡片自定义 ---------------- */
+  function darkenHex(hex, f) {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+      .map((x) => Math.max(0, Math.min(255, Math.round(x * f))));
+    return "#" + ch.map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+
+  function applyAccentColor() {
+    const c = String((store.settings || {}).accent_color || "").trim();
+    const root = document.documentElement;
+    if (/^#[0-9a-fA-F]{6}$/.test(c)) {
+      root.style.setProperty("--btn-bg", c);
+      root.style.setProperty("--btn-line", c);
+      root.style.setProperty("--btn-bg-hover", darkenHex(c, 0.82));
+      root.style.setProperty("--btn-fg", "#ffffff");
+    } else {
+      ["--btn-bg", "--btn-line", "--btn-bg-hover", "--btn-fg"].forEach((v) => root.style.removeProperty(v));
+    }
+  }
+
+  const ACCENT_PRESETS = ["#2563eb", "#16a34a", "#9333ea", "#ea580c", "#db2777"];
+
+  function ensureAccentUI() {
+    const sec = $("#page-settings");
+    if (!sec || $("#accent-row")) return;
+    const row = document.createElement("div");
+    row.className = "accent-row";
+    row.id = "accent-row";
+    const sw = ACCENT_PRESETS.map((c) => "<button class=\"mc-swatch\" data-c=\"" + c + "\" style=\"background:" + c + "\"></button>").join("");
+    row.innerHTML = "<span class=\"mc-name\">按钮颜色</span><input type=\"color\" id=\"accent-color\" value=\"#2563eb\">" + sw + "<button class=\"mini\" id=\"accent-reset\">主题默认</button><span class=\"hint\" id=\"accent-state\"></span>";
+    const themeRow = sec.querySelector("[data-theme-opt]");
+    if (themeRow && themeRow.parentElement) themeRow.parentElement.after(row);
+    else sec.appendChild(row);
+    const picker = $("#accent-color");
+    const state = $("#accent-state");
+    const cur = String((store.settings || {}).accent_color || "");
+    if (/^#[0-9a-fA-F]{6}$/.test(cur)) picker.value = cur;
+    if (state) state.textContent = cur ? "自定义 " + cur : "主题默认蓝";
+    picker.addEventListener("input", async () => {
+      const res = await api("/api/settings", { settings: { accent_color: picker.value } });
+      if (res && res.ok) store.settings = res.settings;
+      applyAccentColor();
+      if (state) state.textContent = "自定义 " + picker.value;
+    });
+    row.querySelectorAll(".mc-swatch").forEach((b) => b.addEventListener("click", async () => {
+      const c = b.dataset.c;
+      picker.value = c;
+      const res = await api("/api/settings", { settings: { accent_color: c } });
+      if (res && res.ok) store.settings = res.settings;
+      applyAccentColor();
+      if (state) state.textContent = "自定义 " + c;
+    }));
+    $("#accent-reset").addEventListener("click", async () => {
+      const res = await api("/api/settings", { settings: { accent_color: "" } });
+      if (res && res.ok) store.settings = res.settings;
+      applyAccentColor();
+      if (state) state.textContent = "主题默认蓝";
+    });
+  }
+
+  const MONITOR_CARDS = [
+    { id: "cpu", name: "CPU 占用" },
+    { id: "temp", name: "温度" },
+    { id: "mem", name: "内存" },
+    { id: "disk", name: "磁盘" },
+    { id: "gpuload", name: "GPU 负载" },
+    { id: "vram", name: "GPU 显存" },
+    { id: "pcie", name: "PCIe 链路" },
+    { id: "net", name: "网络" },
+    { id: "power", name: "功耗" },
+  ];
+
+  function monitorCardEl(id) {
+    const sel = {
+      cpu: ".cpu-card", temp: "#hw-temp-card", mem: "#hw-mem", disk: "#hw-disk-foot",
+      gpuload: "#hw-gpu-load-list", vram: "#hw-gpu-vram-list", pcie: "#hw-pcie-card",
+      net: "#hw-net-foot", power: "#hw-power-card",
+    }[id];
+    const el = sel ? document.querySelector(sel) : null;
+    return el ? (el.classList.contains("card") ? el : el.closest(".card")) : null;
+  }
+
+  function initMonitorCustom() {
+    const page = $("#page-monitor");
+    if (!page || page.dataset.mcBound === "1") return;
+    page.dataset.mcBound = "1";
+    const first = page.querySelector(".grid4");
+    MONITOR_CARDS.forEach((c) => {
+      const el = monitorCardEl(c.id);
+      if (el && first) { el.dataset.mc = c.id; first.appendChild(el); }
+    });
+    page.querySelectorAll(".grid4").forEach((g) => { if (!g.querySelector(".card")) g.remove(); });
+    if (!$("#mc-toggle")) {
+      const bar = document.createElement("div");
+      bar.className = "mc-bar";
+      bar.innerHTML = "<button class=\"mini\" id=\"mc-toggle\" type=\"button\">自定义卡片</button><div id=\"mc-panel\" class=\"mc-panel\" hidden></div>";
+      page.insertBefore(bar, page.firstChild);
+      $("#mc-toggle").addEventListener("click", () => {
+        const p = $("#mc-panel");
+        p.hidden = !p.hidden;
+        if (!p.hidden) renderMcPanel();
+      });
+    }
+    applyMonitorLayout();
+  }
+
+  function monitorOrderNow() {
+    const order = ((store.settings || {}).monitor_order || []).filter((id) => MONITOR_CARDS.some((c) => c.id === id));
+    MONITOR_CARDS.forEach((c) => { if (!order.includes(c.id)) order.push(c.id); });
+    return order;
+  }
+
+  function applyMonitorLayout() {
+    const page = $("#page-monitor");
+    if (!page) return;
+    const order = monitorOrderNow();
+    const hidden = new Set((store.settings || {}).monitor_hidden || []);
+    order.forEach((id, i) => {
+      const el = page.querySelector("[data-mc=\"" + id + "\"]");
+      if (el) { el.style.order = String(i); el.style.display = hidden.has(id) ? "none" : ""; }
+    });
+  }
+
+  function renderMcPanel() {
+    const p = $("#mc-panel");
+    if (!p) return;
+    const order = monitorOrderNow();
+    const hidden = new Set((store.settings || {}).monitor_hidden || []);
+    p.innerHTML = "";
+    order.forEach((id, idx) => {
+      const c = MONITOR_CARDS.find((x) => x.id === id);
+      const row = document.createElement("div");
+      row.className = "mc-row";
+      const name = document.createElement("span");
+      name.className = "mc-name";
+      name.textContent = c.name;
+      const show = document.createElement("button");
+      show.className = "mini";
+      show.textContent = hidden.has(id) ? "显示" : "隐藏";
+      show.addEventListener("click", () => {
+        const h = new Set((store.settings || {}).monitor_hidden || []);
+        if (h.has(id)) h.delete(id); else h.add(id);
+        saveMonitorLayout(order.slice(), Array.from(h));
+      });
+      const up = document.createElement("button");
+      up.className = "mini"; up.textContent = "上移"; up.disabled = idx === 0;
+      up.addEventListener("click", () => {
+        const o = order.slice(); const t = o[idx - 1]; o[idx - 1] = o[idx]; o[idx] = t;
+        saveMonitorLayout(o, Array.from(hidden));
+      });
+      const down = document.createElement("button");
+      down.className = "mini"; down.textContent = "下移"; down.disabled = idx === order.length - 1;
+      down.addEventListener("click", () => {
+        const o = order.slice(); const t = o[idx + 1]; o[idx + 1] = o[idx]; o[idx] = t;
+        saveMonitorLayout(o, Array.from(hidden));
+      });
+      row.appendChild(name); row.appendChild(show); row.appendChild(up); row.appendChild(down);
+      p.appendChild(row);
+    });
+  }
+
+  async function saveMonitorLayout(order, hiddenList) {
+    const res = await api("/api/settings", { settings: { monitor_order: order, monitor_hidden: hiddenList } });
+    if (res && res.ok) store.settings = res.settings;
+    applyMonitorLayout();
+    renderMcPanel();
+  }
+
 
   /** 侧栏快捷配置与当前设置保持一致 */
   function syncQuickControls() {
@@ -254,8 +425,8 @@
     $("#page-title").textContent = PAGE_TITLES[page];
     if (page === "engines") loadEngines();
     if (page === "models") { loadModels(); if (!store.hot) loadHot(false); loadHarnessStatus(); loadPresetEligibility(); bindModelDownload(); }
-    if (page === "monitor") startMonitorLoop(); else stopMonitorLoop();
-    if (page === "settings") { fillSettings(); loadDetect(); }
+    if (page === "monitor") { startMonitorLoop(); initMonitorCustom(); applyMonitorLayout(); } else stopMonitorLoop();
+    if (page === "settings") { fillSettings(); loadDetect(); ensureAccentUI(); applyAccentColor(); }
     if (page === "run") fillRun();
     if (page === "chat") renderChatPage();
     if (page === "overview") renderOverview();
