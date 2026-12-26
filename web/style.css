@@ -718,3 +718,14 @@ html[data-i18n-pending] body{visibility:hidden}
    使大数字与进度条的位置同 CPU/内存等直接卡片完全一致 */
 .hw-gpu-list>.meter-value{margin-top:4px;margin-bottom:0}
 .hw-gpu-list>.meter-value+.bar{margin-top:-2px}
+
+/* square rounded monitor cards + custom panel + accent controls */
+#page-monitor .card.meter{aspect-ratio:1/1;border-radius:var(--radius);overflow:auto}
+#page-monitor .card.meter::-webkit-scrollbar{width:6px}
+#page-monitor .card.meter::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+.mc-bar{margin:0 0 10px}
+.mc-panel{margin-top:8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);padding:8px}
+.mc-row{display:flex;align-items:center;gap:8px;padding:4px 2px}
+.mc-name{flex:1;font-size:12px;color:var(--text)}
+.mc-swatch{width:18px;height:18px;border-radius:6px;border:1px solid var(--line);cursor:pointer;padding:0}
+.accent-row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}

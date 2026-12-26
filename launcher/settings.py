@@ -74,6 +74,9 @@ DEFAULTS = {
     "auto_model": "",
     "model_source": "huggingface",
     "modelscope_token": "",
+    "accent_color": "",
+    "monitor_order": [],
+    "monitor_hidden": [],
 }
 
 WINDOW_MODES = ("webview", "edge", "browser", "none")
